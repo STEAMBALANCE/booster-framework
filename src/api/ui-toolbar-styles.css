@@ -32,10 +32,13 @@
  * kids' bg-rects then have an 8px breathing-room because every kid's
  * right edge contributes the gap to its right neighbour. */
 [data-booster-btn] {
+  border: 0; padding: 0; margin: 0; background: transparent;
+  color: inherit; font: inherit; flex-shrink: 0;
   display: flex; align-items: center; height: 24px;
   cursor: pointer; user-select: none;
   -webkit-app-region: no-drag;
 }
+[data-booster-btn]:focus-visible { outline: 2px solid #66c0f4; outline-offset: 2px; }
 [data-booster-btn] > .booster-toolbar-inner {
   display: flex; align-items: center; justify-content: center;
   height: 100%; margin: 0 8px 0 0; padding: 0 12px; border-radius: 2px;
@@ -129,3 +132,7 @@
     rgba(0, 0, 0, .333) 2px 2px 16px 1px;
 }
 .booster-tooltip[data-booster-tooltip-show="1"] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  [data-booster-btn] > .booster-toolbar-inner,
+  .booster-tooltip { transition: none; }
+}

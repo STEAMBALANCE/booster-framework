@@ -201,6 +201,14 @@ declare global {
   // or a plugin can add/remove/replace properties. The `lifecycleState`
   // local variable is NOT a property of api — it's captured in the getter
   // closure — so this freeze does not prevent state transitions.
+  // macOS host: the async drain writes outcomes after this freeze. Keep the
+  // internal slot in a closure so public API remains frozen and drain completes.
+  let pluginOutcomes: unknown[] | undefined;
+  Object.defineProperty(api, '_pluginOutcomes', {
+    get: () => pluginOutcomes,
+    set: (value: unknown[]) => { pluginOutcomes = value; },
+    enumerable: false,
+  });
   Object.freeze(api);
 
   // Expose a frozen minimal facade — plugins call sb.plugins.register() from
@@ -223,6 +231,14 @@ declare global {
     teardown: () => {},
     get _pluginOutcomes() { return (api as unknown as { _pluginOutcomes?: unknown[] })._pluginOutcomes; },
   };
+
+  // Narrow native macOS delegate: avoid exposing the full API to service pages.
+  if (sec.steamIdentity) {
+    Object.defineProperty(window, sec.steamIdentity, {
+      value: async () => ({ steamId: (await api.steam.getCurrentUserAsync())?.steamId ?? null }),
+      enumerable: false, configurable: true, writable: false,
+    });
+  }
 
   // Register the per-launch secret keys-activate fn. The injector emits
   // _sec.keysActivate so the native host.activateKey handler can invoke

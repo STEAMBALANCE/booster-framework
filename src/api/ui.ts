@@ -247,7 +247,8 @@ export function makeUiApi(registry: Registry, bridge: Bridge, relaySecret?: stri
       }
 
       ensureToolbarStyles();
-      const button = document.createElement('div');
+      const button = document.createElement('button');
+      button.type = 'button';
       button.id = opts.id;
       button.setAttribute('data-sb', '1');
       // Selector hook for the styles injected by ensureToolbarStyles. The
@@ -388,6 +389,7 @@ export function makeUiApi(registry: Registry, bridge: Bridge, relaySecret?: stri
           labelSpan.textContent = s;
         },
         setEnabled(on: boolean): void {
+          button.disabled = !on;
           // aria-disabled pairs with the [aria-disabled="true"] selector
           // in SB_TOOLBAR_CSS for visual treatment. We also pull the
           // button out of the keyboard tab order with tabindex="-1" so

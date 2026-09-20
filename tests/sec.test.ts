@@ -70,3 +70,17 @@ describe('readAndConsumeSec: keysPurchase', () => {
     expect(readAndConsumeSec().keysPurchase).toBeUndefined();
   });
 });
+
+describe('readAndConsumeSec: steamIdentity', () => {
+  it('consumes the optional native identity delegate name once', () => {
+    setManifest({ steamIdentity: 'sb_identity_test' });
+    expect(readAndConsumeSec().steamIdentity).toBe('sb_identity_test');
+    expect(readAndConsumeSec()).toEqual({});
+  });
+  it('ignores an absent or non-string identity delegate name', () => {
+    setManifest({});
+    expect(readAndConsumeSec().steamIdentity).toBeUndefined();
+    setManifest({ steamIdentity: 123 });
+    expect(readAndConsumeSec().steamIdentity).toBeUndefined();
+  });
+});

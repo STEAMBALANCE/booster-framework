@@ -718,7 +718,7 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
     const entry = popups.get(msg.popupId);
     if (!entry) { releaseOwnership(msg.popupId); return; }  // destroy is idempotent — silent no-op is fine
     if (entry.blurPollHandle !== null) clearInterval(entry.blurPollHandle);
-    try { entry.popup.Close?.(); } catch { /* */ }
+    destroyPopup(entry.popup, entry.win);
     popups.delete(msg.popupId);
     releaseOwnership(msg.popupId);
   }

@@ -166,3 +166,24 @@ test('setLabel preserves icon span sibling (regression coverage)', async () => {
   expect(el?.querySelector('.booster-toolbar-label')?.textContent).toBe('Новый');
   expect(el?.querySelector('.booster-toolbar-icon svg')).not.toBeNull();
 });
+
+test('header controls use native button semantics and disabled activation', async () => {
+  const { bridge, registry } = setup();
+  let clicks = 0;
+  const handle = makeUiApi(registry, bridge).addHeaderButton({
+    id: 'native-header-button', label: 'Action', onClick: () => { clicks++; },
+  });
+  await new Promise(r => setTimeout(r, 30));
+  try {
+    const button = document.getElementById('native-header-button') as HTMLButtonElement;
+    expect(button.tagName).toBe('BUTTON');
+    expect(button.type).toBe('button');
+    handle.setEnabled(false);
+    expect(button.disabled).toBe(true);
+    button.click();
+    expect(clicks).toBe(0);
+    handle.setEnabled(true);
+    button.click();
+    expect(clicks).toBe(1);
+  } finally { handle.remove(); }
+});

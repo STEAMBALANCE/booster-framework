@@ -12,6 +12,7 @@
  * (`resolverName`, `busDispatchName`, `relaySecret`) without rewriting callers.
  */
 export interface SecContext {
+  steamIdentity?: string;
   frameworkToken?: string;
   resolverName?: string;
   busDispatchName?: string;
@@ -63,6 +64,7 @@ export function readAndConsumeSec(): SecContext {
   const keysPurchase = typeof secObj['keysPurchase'] === 'string'
     ? secObj['keysPurchase']
     : undefined;
+  const steamIdentity = typeof secObj['steamIdentity'] === 'string' ? secObj['steamIdentity'] : undefined;
   delete obj['_sec'];
-  return { frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase };
+  return { steamIdentity, frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase };
 }
