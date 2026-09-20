@@ -173,6 +173,34 @@ afterEach(() => {
   }
 });
 
+test('popup-destroy disables hide-on-close, unregisters and closes the window once', async () => {
+  const { fakeWindow } = installPopupManagerMock();
+  const removed: string[] = [], hideOnClose: boolean[] = [];
+  let domCloses = 0;
+  const manager = (win as unknown as { g_PopupManager: { RemoveTrackedPopup?: (p: { m_strName: string }) => void } }).g_PopupManager;
+  manager.RemoveTrackedPopup = p => { removed.push(p.m_strName); };
+  fakeWindow.SteamClient.Window.SetHideOnClose = on => { hideOnClose.push(on); };
+  Object.assign(fakeWindow, { close: () => { domCloses++; } });
+  const { startRelay } = await import('../src/relay/shared-context');
+  stopRelay = startRelay(createScope());
+  const sender = new BroadcastChannel(RELAY_CHANNEL);
+  try {
+    sender.postMessage({ kind: 'attach-popup', requestId: 1, popupId: 'destroy-test', width: 100, height: 100, html: '<p>test</p>', hideOnBlur: false });
+    await flushBC();
+    expect(hideOnClose).toEqual([true]);
+    sender.postMessage({ kind: 'popup-destroy', popupId: 'destroy-test' });
+    await flushBC();
+    expect(removed).toEqual(['destroy-test']);
+    expect(hideOnClose).toEqual([true, false]);
+    expect(fakeWindow.closed).toBe(true);
+    expect(domCloses).toBe(1);
+    sender.postMessage({ kind: 'popup-destroy', popupId: 'destroy-test' });
+    await flushBC();
+    expect(removed).toHaveLength(1);
+    expect(domCloses).toBe(1);
+  } finally { sender.close(); }
+});
+
 test('relay handles navigate request → MWBM.LoadURL + navigate-done reply', async () => {
   let loadedUrl = '';
   const mwbm = { LoadURL: (u: string) => { loadedUrl = u; } };
