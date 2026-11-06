@@ -27,7 +27,9 @@ export function getFriendDataTimeoutMs(): number {
 
 export interface FriendsClient {
   getFriends(): Promise<FriendsListResult>;
-  getFriendData(steamId: string): Promise<FriendDataOutcome>;
+  /** deadlineAt: unix ms when the caller stops waiting (e.g. the host's collection
+   *  budget); the relay job gets the earlier of it and now + the relay wait. */
+  getFriendData(steamId: string, deadlineAt?: number): Promise<FriendDataOutcome>;
 }
 
 export function makeFriendsClient(
@@ -47,9 +49,11 @@ export function makeFriendsClient(
   return {
     getFriends: () => call<FriendsListResult>('get-friends', {}, 'friends-ok',
       (m) => m.result as FriendsListResult, { ready: false, friends: [] }, getFriendsTimeoutMs()),
-    getFriendData: (steamId) => {
+    getFriendData: (steamId, deadlineAt) => {
       const timeoutMs = getFriendDataTimeoutMs();
-      return call<FriendDataOutcome>('get-friend-data', { steamId, deadlineAt: Date.now() + timeoutMs }, 'friend-data-ok',
+      const waitEnd = Date.now() + timeoutMs;
+      const jobDeadline = typeof deadlineAt === 'number' && Number.isFinite(deadlineAt) ? Math.min(waitEnd, deadlineAt) : waitEnd;
+      return call<FriendDataOutcome>('get-friend-data', { steamId, deadlineAt: jobDeadline }, 'friend-data-ok',
         (m) => m.outcome as FriendDataOutcome, { ok: false, code: 'sb_collection_timeout' }, timeoutMs);
     },
   };

@@ -120,3 +120,18 @@ describe('dispatchFriendsCall', () => {
     await expect(dispatchFriendsCall(deps(), { op: 'friend' })).rejects.toThrow(/^sb_invalid_request/);
   });
 });
+
+describe('collectFriendPayload deadline', () => {
+  it('passes the collection budget deadline to the friends client', async () => {
+    let got: unknown;
+    const d = deps({ friends: { getFriendData: async (_id: string, deadlineAt?: number) => {
+      got = deadlineAt;
+      return { ok: false, code: 'sb_not_a_friend' };
+    } } });
+    const before = Date.now();
+    await expect(collectFriendPayload(d, 'x')).rejects.toThrow(/^sb_not_a_friend/);
+    expect(typeof got).toBe('number');
+    expect(got as number).toBeGreaterThanOrEqual(before + 35_000);
+    expect(got as number).toBeLessThanOrEqual(Date.now() + 35_000);
+  });
+});

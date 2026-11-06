@@ -120,7 +120,8 @@ function mapGame(g: FriendGame): FriendGameWire {
 
 export async function collectFriendPayload(d: FriendsHostDeps, steamId: string): Promise<FriendPayload> {
   const deadline = await gate(d.steam);
-  const out = await withinBudget(d.friends.getFriendData(steamId), deadline, RATE_ERR_COLLECTION_TIMEOUT, 'collection did not finish');
+  // The relay job is told when this budget ends so it never runs past it.
+  const out = await withinBudget(d.friends.getFriendData(steamId, deadline), deadline, RATE_ERR_COLLECTION_TIMEOUT, 'collection did not finish');
   if (!out.ok) throw new Error(`${out.code}: ${out.message ?? 'friend data unavailable'}`);
   const { data } = out;
   const currency = data.library.currency

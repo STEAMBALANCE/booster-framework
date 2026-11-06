@@ -78,3 +78,34 @@ test('the relay channel is closed on registry rollback', () => {
   registry.rollbackAll();
   expect(closed).toEqual([RELAY_CHANNEL]);
 });
+
+/** Resolves 'still pending' instead of hanging the run if `p` never settles. */
+async function within<T>(p: Promise<T>, ms = 2000): Promise<T | 'still pending'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<'still pending'>((r) => { timer = setTimeout(() => r('still pending'), ms); });
+  try { return await Promise.race([p, guard]); } finally { clearTimeout(timer); }
+}
+
+test('getFriendData caps deadlineAt at the caller deadline', async () => {
+  const fake = new BroadcastChannel(RELAY_CHANNEL);
+  const got: number[] = [];
+  fake.addEventListener('message', (ev: MessageEvent) => {
+    const m = ev.data as { kind?: string; requestId?: number; deadlineAt?: number } | undefined;
+    if (m?.kind !== 'get-friend-data') return;
+    got.push(m.deadlineAt!);
+    fake.postMessage({ kind: 'friend-data-ok', requestId: m.requestId, outcome: { ok: false, code: 'sb_not_a_friend' } });
+  });
+  const registry = createRegistry();
+  try {
+    const client = makeFriendsClient(undefined, registry);
+    const before = Date.now();
+    expect(await within(client.getFriendData(FRIEND_ID, before + 1_000))).toEqual({ ok: false, code: 'sb_not_a_friend' });
+    expect(await within(client.getFriendData(FRIEND_ID, before + 60_000))).toEqual({ ok: false, code: 'sb_not_a_friend' });
+    expect(got[0]).toBe(before + 1_000);
+    expect(got[1]!).toBeGreaterThanOrEqual(before + 30_000);
+    expect(got[1]!).toBeLessThanOrEqual(Date.now() + 30_000);
+  } finally {
+    fake.close();
+    registry.rollbackAll();
+  }
+});
