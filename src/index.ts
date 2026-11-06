@@ -21,6 +21,8 @@ import { reportUserBinding } from './report-user-binding';
 import { prefetchSetupId } from './prefetch-setup-id';
 import { readAndConsumeSec } from './sec';
 import { collectRatePayload } from './rate-account';
+import { makeFriendsClient } from './friends/client';
+import { dispatchFriendsCall } from './friends/host';
 import { makeExternalPurchase } from './external-purchase';
 import type { SbApi } from './api/api-types';
 
@@ -244,6 +246,20 @@ declare global {
   if (sec.rateAccountData) {
     Object.defineProperty(window, sec.rateAccountData, {
       value: () => collectRatePayload(api, Date.now()),
+      enumerable: false,
+      configurable: true,
+      writable: false,
+    });
+  }
+
+  // Register the per-launch secret friends entry point. The injector emits
+  // _sec.friendsData; native host.getFriends / host.getFriendData evaluate it with
+  // {op:'list'} | {op:'friend', steamId}. The friends client stays internal
+  // (not on SteamApi). Non-enumerable so it doesn't appear in Object.keys(window).
+  if (sec.friendsData) {
+    const friends = makeFriendsClient(sec.relaySecret);
+    Object.defineProperty(window, sec.friendsData, {
+      value: (req: unknown) => dispatchFriendsCall({ steam, friends }, req),
       enumerable: false,
       configurable: true,
       writable: false,

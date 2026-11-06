@@ -118,7 +118,7 @@ export function getCollectionBudgetMs(): number {
 
 /** Race `p` against the time left on the shared deadline. Rejects with `code`
  *  when the budget is gone; the loser is abandoned, never cancelled. */
-async function withinBudget<T>(p: Promise<T>, deadline: number, code: string, what: string): Promise<T> {
+export async function withinBudget<T>(p: Promise<T>, deadline: number, code: string, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const left = Math.max(0, deadline - Date.now());
   try {

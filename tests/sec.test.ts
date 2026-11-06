@@ -70,3 +70,11 @@ describe('readAndConsumeSec: keysPurchase', () => {
     expect(readAndConsumeSec().keysPurchase).toBeUndefined();
   });
 });
+
+describe('readAndConsumeSec: friendsData', () => {
+  it('returns friendsData when present in _sec and consumes _sec', () => {
+    setManifest({ frameworkToken: 'tok', friendsData: 'sb_friends001' });
+    expect(readAndConsumeSec().friendsData).toBe('sb_friends001');
+    expect(readAndConsumeSec().friendsData).toBeUndefined();
+  });
+});

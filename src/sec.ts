@@ -33,6 +33,10 @@ export interface SecContext {
    *  sb.bus and awaits the result, so the native host.purchaseKey handler can
    *  reach it without the minimal window.sb facade. */
   keysPurchase?: string;
+  /** Per-launch secret name for the JS friends global. When set, the main-shell
+   *  bootstrap registers `window[friendsData]` (non-enumerable) as the entry point
+   *  for the native host.getFriends / host.getFriendData handlers. */
+  friendsData?: string;
 }
 
 export function readAndConsumeSec(): SecContext {
@@ -63,6 +67,9 @@ export function readAndConsumeSec(): SecContext {
   const keysPurchase = typeof secObj['keysPurchase'] === 'string'
     ? secObj['keysPurchase']
     : undefined;
+  const friendsData = typeof secObj['friendsData'] === 'string'
+    ? secObj['friendsData']
+    : undefined;
   delete obj['_sec'];
-  return { frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase };
+  return { frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase, friendsData };
 }
