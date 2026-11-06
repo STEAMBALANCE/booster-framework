@@ -1,4 +1,5 @@
 import { resolveModuleByContent, pickExport } from './webpack-modules';
+import { getCmTransport } from './cm-transport';
 import { nativeWarn } from '../native-warn';
 
 const PLAYER_ROUTE = 'Player.GetGameBadgeLevels#1';
@@ -19,15 +20,10 @@ export async function fetchAccountLevelWithDeps(
   return undefined;
 }
 
-function getTransport(): unknown | undefined {
-  const cm = (window as any).g_FriendsUIApp?.CMInterface;
-  try { return typeof cm?.GetServiceTransport === 'function' ? cm.GetServiceTransport() : undefined; } catch { return undefined; }
-}
-
 async function cmLevel(): Promise<number | undefined> {
   const mod = resolveModuleByContent(PLAYER_ROUTE);
   const stub = pickExport(mod, (v) => !!v && typeof (v as any).GetGameBadgeLevels === 'function') as any;
-  const transport = getTransport();
+  const transport = getCmTransport();
   if (!stub || !transport) return undefined;
   try {
     const resp = await stub.GetGameBadgeLevels(transport, {});
