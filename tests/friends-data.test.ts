@@ -3,6 +3,7 @@ import {
   createFriendDataCollector,
   FRIEND_DATA_CACHE_TTL_MS,
   FRIEND_DATA_JOB_DEADLINE_MS,
+  FRIEND_PROFILE_TIMEOUT_MS,
   type FriendDataDeps,
 } from '../src/friends/data';
 import type { FriendOwnedGame } from '../src/friends/library';
@@ -39,6 +40,7 @@ function makeFake(over: {
   const clock = { t: T0 };
   const friends = new Map([[A, summary(A, 39734273)], [B, summary(B, 39734274)]]);
   let storeArgs: unknown[] = [];
+  let storeOpts: { timeoutMs?: number } | undefined;
   const deps: FriendDataDeps = {
     now: () => clock.t,
     isCmConnected: () => { calls.cm++; return over.isCmConnected ? over.isCmConnected() : true; },
@@ -54,9 +56,10 @@ function makeFake(over: {
       calls.owned++;
       return over.fetchOwnedGames ? over.fetchOwnedGames(id) : { visible: true, games: [CS2] };
     },
-    loadStoreData: async (appids, want) => {
+    loadStoreData: async (appids, want, opts) => {
       calls.store++;
       storeArgs = [appids, want];
+      storeOpts = opts;
       if (over.loadStoreData) return over.loadStoreData(appids, want);
       return { prices: new Map([[730, { isFree: true, finalMinor: 0 }]]), tags: new Map([[730, [1663]]]) };
     },
@@ -67,7 +70,7 @@ function makeFake(over: {
     jobDeadlineMs: over.jobDeadlineMs,
   };
   const steamCalls = () => calls.links + calls.level + calls.owned + calls.store + calls.names;
-  return { deps, calls, clock, steamCalls, storeArgs: () => storeArgs, collect: createFriendDataCollector(deps) };
+  return { deps, calls, clock, steamCalls, storeArgs: () => storeArgs, storeOpts: () => storeOpts, collect: createFriendDataCollector(deps) };
 }
 
 function deferred<T>() {
@@ -317,4 +320,95 @@ test('an unexpected throw maps to sb_steam_error, not cached', async () => {
   expect(r).toEqual({ ok: false, code: 'sb_steam_error', message: 'bad shape' });
   await f.collect(A);
   expect(f.calls.links).toBe(2);
+});
+
+const never = <T>() => new Promise<T>(() => {});
+
+function settled<T>(r: T | 'still pending'): T {
+  if (r === 'still pending') throw new Error('collection did not settle');
+  return r;
+}
+
+test('profile stage bound is 10 s', () => {
+  expect(FRIEND_PROFILE_TIMEOUT_MS).toBe(10_000);
+});
+
+test('a hung store stage degrades to games without price or tags, not a timeout', async () => {
+  const f = makeFake({ jobDeadlineMs: 400, loadStoreData: () => never<StoreData>() });
+  const r = okData(settled(await within(f.collect(A), 2000)));
+  expect(r.data.level).toBe(42);
+  expect(r.data.library.visible).toBe(true);
+  expect(r.data.library.games).toEqual([{ appid: 730, name: 'Counter-Strike 2', playtimeForeverMinutes: 1260 }]);
+  expect(r.data.library.tagNames).toEqual({});
+});
+
+test('the store stage gets the job time left minus a margin', async () => {
+  const f = makeFake();
+  okData(await f.collect(A));
+  expect(f.storeOpts()).toEqual({ timeoutMs: FRIEND_DATA_JOB_DEADLINE_MS - 1_500 });
+  const g = makeFake({ jobDeadlineMs: 400 });
+  okData(await g.collect(A));
+  expect(g.storeOpts()).toEqual({ timeoutMs: 300 });
+  const h = makeFake();
+  okData(await h.collect(A, T0 + 2_000));
+  expect(h.storeOpts()).toEqual({ timeoutMs: 1_500 });
+});
+
+test('a degraded result (store stage timed out) is not cached', async () => {
+  let hang = true;
+  const f = makeFake({
+    jobDeadlineMs: 400,
+    loadStoreData: () => (hang ? never<StoreData>() : Promise.resolve({ prices: new Map(), tags: new Map([[730, [1663]]]) })),
+  });
+  okData(settled(await within(f.collect(A), 2000)));
+  hang = false;
+  const second = okData(settled(await within(f.collect(A), 2000)));
+  expect(f.calls.store).toBe(2);
+  expect(second.data.library.games[0]!.tags).toEqual([1663]);
+});
+
+test('a store load that reports timedOut is not cached', async () => {
+  const f = makeFake({ loadStoreData: async () => ({ prices: new Map(), tags: new Map(), timedOut: true }) });
+  okData(await f.collect(A));
+  okData(await f.collect(A));
+  expect(f.calls.owned).toBe(2);
+});
+
+test('hung player links and level degrade to undefined, not a timeout, and are not cached', async () => {
+  const f = makeFake({ jobDeadlineMs: 400, fetchPlayerLinks: () => never(), fetchLevel: () => never() });
+  const r = okData(settled(await within(f.collect(A), 2000)));
+  expect(r.data.createdAt).toBeUndefined();
+  expect(r.data.level).toBeUndefined();
+  expect(r.data.library.games[0]!.tags).toEqual([1663]);
+  await within(f.collect(A), 2000);
+  expect(f.calls.owned).toBe(2);
+});
+
+test('a hung tag-name fetch keeps tags and prices, tagNames {}, and is not cached', async () => {
+  const f = makeFake({ jobDeadlineMs: 400, fetchTagNames: () => never() });
+  const r = okData(settled(await within(f.collect(A), 2000)));
+  expect(r.data.library.tagNames).toEqual({});
+  expect(r.data.library.games[0]!.tags).toEqual([1663]);
+  expect(r.data.library.games[0]!.price).toEqual({ isFree: true, finalMinor: 0 });
+  await within(f.collect(A), 2000);
+  expect(f.calls.owned).toBe(2);
+});
+
+test('a job runs no longer than its caller deadline', async () => {
+  const f = makeFake({ fetchOwnedGames: () => never<Owned>() });
+  expect(await within(f.collect(A, T0 + 50), 2000)).toEqual({ ok: false, code: 'sb_collection_timeout' });
+});
+
+test('a caller joining a running job extends its deadline', async () => {
+  const gate = deferred<Owned>();
+  const f = makeFake({ fetchOwnedGames: () => gate.promise });
+  const p1 = f.collect(A, T0 + 50);
+  await flush();
+  const p2 = f.collect(A, T0 + 5_000);
+  await new Promise((r) => setTimeout(r, 120));
+  gate.resolve({ visible: true, games: [CS2] });
+  const r1 = await within(p1, 2000);
+  expect(r1).toMatchObject({ ok: true });
+  expect(await within(p2, 2000)).toBe(r1);
+  expect(f.calls.owned).toBe(1);
 });

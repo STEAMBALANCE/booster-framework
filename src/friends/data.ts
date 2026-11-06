@@ -2,15 +2,24 @@
 // tags and prices. One collection at a time (serial queue); successes are cached
 // for 5 minutes; concurrent calls for one friend share one collection; every job
 // is capped by its own deadline so a hung Steam call cannot block the queue.
+// Optional stages (links, level, store data, tag names) are bounded inside the
+// job: one that runs out of time degrades the answer (fields absent) instead of
+// losing it, and a degraded answer is not cached.
 import type { PlayerLink } from '../steam-internals/player-link';
-import type { StoreData } from '../steam-internals/library-prices';
+import type { StoreData, StoreLoadOptions } from '../steam-internals/library-prices';
 import { deriveCurrency } from '../steam-internals/currency-map';
 import { nativeWarn } from '../native-warn';
+import { bounded, settleWithin } from '../bounded';
 import type { FriendOwnedGame } from './library';
 import type { FriendData, FriendDataOutcome, FriendGame, FriendSummary } from './types';
 
 export const FRIEND_DATA_CACHE_TTL_MS = 300_000;
 export const FRIEND_DATA_JOB_DEADLINE_MS = 25_000;
+/** Bound on the player-links / level stage. */
+export const FRIEND_PROFILE_TIMEOUT_MS = 10_000;
+/** Kept back from the job's stop time so a degraded stage still answers before
+ *  it; never more than a quarter of the job. */
+const STAGE_MARGIN_MS = 1_500;
 
 const STEAM_ID_RE = /^7656119\d{10}$/;
 const STEAM_ERROR_PREFIX = 'sb_steam_error';
@@ -23,15 +32,23 @@ export interface FriendDataDeps {
   fetchPlayerLinks(ids: string[]): Promise<Map<string, PlayerLink>>;
   fetchLevel(accountId: number): Promise<number | undefined>;
   fetchOwnedGames(id: string): Promise<{ visible: boolean; games: FriendOwnedGame[] }>;
-  loadStoreData(appids: number[], want: { prices: boolean; tags: boolean }): Promise<StoreData>;
+  /** `opts.timeoutMs`: the store stage's share of the job; past it the loader
+   *  returns what already loaded (`timedOut: true`). */
+  loadStoreData(appids: number[], want: { prices: boolean; tags: boolean }, opts?: StoreLoadOptions): Promise<StoreData>;
   fetchTagNames(): Promise<Map<number, string>>;
   /** Per-job deadline, FRIEND_DATA_JOB_DEADLINE_MS when absent (injectable for tests). */
   jobDeadlineMs?: number;
 }
 
 type OkOutcome = Extract<FriendDataOutcome, { ok: true }>;
-/** deadlineAt: unix ms after which the caller no longer waits; undefined = no limit. */
-interface JobState { deadlineAt: number | undefined }
+/** deadlineAt: unix ms after which the caller no longer waits; undefined = no limit.
+ *  onExtend: set while the job runs; re-arms its race after a joining caller
+ *  extends deadlineAt. */
+interface JobState { deadlineAt: number | undefined; onExtend?: () => void }
+/** A running job's window; stopAt() moves when a joining caller extends the deadline. */
+interface JobClock { startedAt: number; stopAt(): number }
+/** cacheable: false when an optional stage ran out of time or the tag names failed. */
+interface Collected { outcome: FriendDataOutcome; cacheable: boolean }
 
 const fail = (code: Exclude<FriendDataOutcome, { ok: true }>['code']): FriendDataOutcome => ({ ok: false, code });
 
@@ -77,25 +94,42 @@ export function createFriendDataCollector(deps: FriendDataDeps): (steamId: strin
     cache.set(steamId, outcome);
   }
 
-  /** Never rejects. */
-  async function collect(friend: FriendSummary): Promise<FriendDataOutcome> {
+  /** Time a stage may still take: up to the job's stop time minus the margin. */
+  function stageBudget(clock: JobClock): { leftMs: number; marginMs: number } {
+    const stop = clock.stopAt();
+    const marginMs = Math.min(STAGE_MARGIN_MS, Math.floor((stop - clock.startedAt) / 4));
+    return { leftMs: Math.max(0, stop - marginMs - deps.now()), marginMs };
+  }
+
+  /** Never rejects. fetchOwnedGames is the only stage left to the job deadline;
+   *  the optional ones degrade on their own bounds. */
+  async function collect(friend: FriendSummary, clock: JobClock): Promise<Collected> {
+    let cacheable = true;
+    const degrade = (): void => { cacheable = false; };
     try {
       const steamId = friend.steamId;
+      const profileMs = Math.min(FRIEND_PROFILE_TIMEOUT_MS, stageBudget(clock).leftMs);
       const [links, level, owned] = await Promise.all([
-        deps.fetchPlayerLinks([steamId]),
-        deps.fetchLevel(friend.accountId),
+        settleWithin(deps.fetchPlayerLinks([steamId]), profileMs, new Map<string, PlayerLink>(), degrade),
+        settleWithin(deps.fetchLevel(friend.accountId), profileMs, undefined, degrade),
         deps.fetchOwnedGames(steamId),
       ]);
       const tagNames: Record<string, string> = {};
       let currency: string | undefined;
       let games: FriendGame[] = [];
       if (owned.visible && owned.games.length > 0) {
-        // Tag names load alongside the store data; a failure only costs the names.
-        const namesP = Promise.resolve().then(() => deps.fetchTagNames()).catch(() => new Map<number, string>());
+        // The loader gets the stage budget and degrades itself; the outer guard
+        // (half the margin later) covers a loader that ignores it, still before
+        // the job deadline. Tag names load alongside; a failure only costs the names.
+        const { leftMs, marginMs } = stageBudget(clock);
+        const guardMs = leftMs + Math.floor(marginMs / 2);
         const [store, names] = await Promise.all([
-          deps.loadStoreData(owned.games.map((g) => g.appid), { prices: true, tags: true }),
-          namesP,
+          settleWithin(
+            deps.loadStoreData(owned.games.map((g) => g.appid), { prices: true, tags: true }, { timeoutMs: leftMs }),
+            guardMs, { prices: new Map(), tags: new Map(), timedOut: true } as StoreData, degrade),
+          bounded(Promise.resolve().then(() => deps.fetchTagNames()), guardMs, new Map<number, string>(), degrade),
         ]);
+        if (store.timedOut) degrade();
         games = owned.games.map((g) => {
           const out: FriendGame = { ...g };
           const tags = store.tags.get(g.appid);
@@ -113,6 +147,8 @@ export function createFriendDataCollector(deps: FriendDataDeps): (steamId: strin
           }
           return out;
         });
+        // Tags without names (GetTagList failed or timed out) are worth a retry.
+        if (names.size === 0 && games.some((g) => (g.tags?.length ?? 0) > 0)) degrade();
       }
       const data: FriendData = {
         steamId,
@@ -123,23 +159,41 @@ export function createFriendDataCollector(deps: FriendDataDeps): (steamId: strin
         createdAt: links.get(steamId)?.createdAt,
         library: { visible: owned.visible, currency, tagNames, games },
       };
-      return { ok: true, capturedAt: deps.now(), data };
+      return { outcome: { ok: true, capturedAt: deps.now(), data }, cacheable };
     } catch (e) {
-      return steamError(e);
+      return { outcome: steamError(e), cacheable: false };
     }
   }
 
-  /** Races the collection against the job deadline. The abandoned collection
-   *  keeps running but its result is dropped (collect never rejects). */
-  function withJobDeadline(work: Promise<FriendDataOutcome>): Promise<FriendDataOutcome> {
+  /** Races the collection against the job's stop time: the earlier of job start +
+   *  jobDeadlineMs and the caller deadline, re-armed when a joining caller extends
+   *  the deadline. The abandoned collection keeps running but its result is
+   *  dropped (collect never rejects). */
+  function withJobDeadline(job: JobState, run: (clock: JobClock) => Promise<Collected>): Promise<Collected> {
+    const startedAt = deps.now();
+    const hardStop = startedAt + jobDeadlineMs;
+    const clock: JobClock = {
+      startedAt,
+      stopAt: () => (job.deadlineAt === undefined ? hardStop : Math.min(hardStop, job.deadlineAt)),
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const expired = new Promise<FriendDataOutcome>((resolve) => {
-      timer = setTimeout(() => {
+    let expire!: () => void;
+    const expired = new Promise<Collected>((resolve) => {
+      expire = () => {
         nativeWarn('[sb] friend-data: job deadline exceeded, collection abandoned');
-        resolve(fail('sb_collection_timeout'));
-      }, jobDeadlineMs);
+        resolve({ outcome: fail('sb_collection_timeout'), cacheable: false });
+      };
     });
-    return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+    const arm = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(expire, Math.max(0, clock.stopAt() - deps.now()));
+    };
+    arm();
+    job.onExtend = arm;
+    return Promise.race([run(clock), expired]).finally(() => {
+      clearTimeout(timer);
+      job.onExtend = undefined;
+    });
   }
 
   /** Never rejects. */
@@ -149,8 +203,11 @@ export function createFriendDataCollector(deps: FriendDataDeps): (steamId: strin
       const hit = cached(friend.steamId);
       if (hit) return hit;
       if (job.deadlineAt !== undefined && deps.now() >= job.deadlineAt) return fail('sb_collection_timeout');
-      const outcome = await withJobDeadline(collect(friend));
-      if (outcome.ok) remember(friend.steamId, outcome);
+      const { outcome, cacheable } = await withJobDeadline(job, (clock) => collect(friend, clock));
+      if (outcome.ok) {
+        if (cacheable) remember(friend.steamId, outcome);
+        else nativeWarn('[sb] friend-data: degraded result, not cached');
+      }
       return outcome;
     } catch (e) {
       return steamError(e);
@@ -171,6 +228,7 @@ export function createFriendDataCollector(deps: FriendDataDeps): (steamId: strin
       if (running) {
         // A later caller must not be refused just because the first one gave up.
         running.job.deadlineAt = laterDeadline(running.job.deadlineAt, deadlineAt);
+        running.job.onExtend?.();
         return running.promise;
       }
       const job: JobState = { deadlineAt };
