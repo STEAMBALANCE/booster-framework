@@ -471,7 +471,8 @@ the same authenticated call the Steam store UI makes, ban-safe.
 - `unavailable: true` → delisted from the store.
 - `regionRestricted: true` → unavailable in the account's region.
 - Absent map entry → app not found in StoreItemCache (unexpected appid or
-  StoreItemCache unavailable).
+  StoreItemCache unavailable), or its store data had not loaded when the
+  store load hit its bound (see `getOwnedGames`, «Slow store»).
 
 ## `OwnedGame`
 
@@ -561,6 +562,12 @@ const names = (first.tags ?? []).map((id) => rt.tagNames?.[String(id)]);
   same store load as `includePrices` (one call for both). Tag names are fetched in parallel;
   if that fails `tagNames` is `{}` and the ids stay valid. `tags: []` means no tags or a
   delisted / region-blocked app; no `tags` field means the store data did not load.
+- **Slow store.** The store load is bounded relay-side at 14 s, tag names at 5 s, so a
+  slow `StoreItemCache` on a big library degrades the enrichment instead of hitting the
+  relay timeout: the result still comes back with `ready: true` and every game, but apps
+  whose store data had not loaded carry no `price` and no `tags` (never a guessed
+  `isFree` / `finalMinor: 0` or `tags: []`), and `tagNames` is `{}` if the names did not
+  arrive in time.
 - **Ban-safe.** `includePrices` rides `StoreItemCache.HintLoadStoreApps` —
   the client's own batched `IStoreBrowseService/GetItems`. No extra HTTP
   calls attributable to the plugin.

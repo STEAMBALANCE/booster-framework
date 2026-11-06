@@ -1,5 +1,6 @@
 import type { GamePrice } from '../api/api-types';
 import { nativeWarn } from '../native-warn';
+import { settleWithin } from '../bounded';
 
 interface BestPurchaseOption {
   final_price_in_cents?: string;
@@ -19,7 +20,25 @@ interface StoreItemCacheLike {
 /** Max tag ids per game, in StoreItem.m_rgStoreTagIDs order (by weight). */
 export const STORE_TAG_COUNT = 20;
 
-export interface StoreData { prices: Map<number, GamePrice>; tags: Map<number, number[]> }
+export interface StoreData {
+  prices: Map<number, GamePrice>;
+  tags: Map<number, number[]>;
+  /** Set when HintLoadStoreApps outlived `timeoutMs`: apps still loading have no entries. */
+  timedOut?: boolean;
+}
+
+export interface StoreLoadOptions {
+  /** Bound on the HintLoadStoreApps wait; unbounded when absent. */
+  timeoutMs?: number;
+}
+
+/** Appids the cache is still loading; empty when the map is unreadable. */
+function inFlightIds(sic: StoreItemCacheLike): Set<number> {
+  try {
+    const m = sic.m_mapAppsInFlight;
+    return m && typeof m.keys === 'function' ? new Set(m.keys()) : new Set();
+  } catch { return new Set(); }
+}
 
 /** Load current store prices for appids by riding the client's own GetItems
  *  machinery (StoreItemCache → IStoreBrowseService/GetItems, auto-batched at 250).
@@ -30,8 +49,12 @@ export async function loadLibraryPrices(appids: number[]): Promise<Map<number, G
 }
 
 /** Like loadLibraryPrices, optionally also store tag ids (up to STORE_TAG_COUNT per app).
- *  tags: [] = no tags or delisted/region-unavailable; no entry = not loaded. Never throws. */
-export async function loadStoreData(appids: number[], want: { prices: boolean; tags: boolean }): Promise<StoreData> {
+ *  tags: [] = no tags or delisted/region-unavailable; no entry = not loaded. Never throws.
+ *  With `opts.timeoutMs`, a load that outlives it returns what is already certain
+ *  (`timedOut: true`) instead of waiting on. */
+export async function loadStoreData(
+  appids: number[], want: { prices: boolean; tags: boolean }, opts: StoreLoadOptions = {},
+): Promise<StoreData> {
   const out = new Map<number, GamePrice>();
   const tags = new Map<number, number[]>();
   const result: StoreData = { prices: out, tags };
@@ -60,12 +83,24 @@ export async function loadStoreData(appids: number[], want: { prices: boolean; t
     }
     : { include_basic_info: true };
   if (want.tags) dataRequest.include_tag_count = STORE_TAG_COUNT;
-  try { await sic.HintLoadStoreApps(appids, dataRequest); } catch { /* read whatever loaded */ }
+  let hint: Promise<unknown>;
+  try { hint = Promise.resolve(sic.HintLoadStoreApps(appids, dataRequest)).catch(() => undefined); } catch { hint = Promise.resolve(); }
+  // A rejection reads whatever loaded.
+  let timedOut = false;
+  await (opts.timeoutMs === undefined ? hint : settleWithin(hint, opts.timeoutMs, undefined, () => { timedOut = true; }));
+
+  // Timed out = the cache is mid-load. An app still in flight, or one cached
+  // earlier with less data than asked for, would read as a fake free price
+  // (no purchase option yet) or a fake [] (no tag ids yet): keep only what the
+  // cache states outright. Absent = did not load.
+  const pending = timedOut ? inFlightIds(sic) : undefined;
+  if (timedOut) nativeWarn('[sb] library-prices: store load timed out', { pending: pending!.size, of: appids.length });
 
   const unavailable = sic.m_setUnavailableApps;
   const region = sic.m_setUnavailableDueToCountryRestrictionApps;
 
   for (const id of appids) {
+    if (pending?.has(id)) continue;
     let item: ReturnType<NonNullable<StoreItemCacheLike['GetApp']>>;
     try { item = sic.GetApp!(id); } catch { item = undefined; }
     if (!item) {
@@ -80,11 +115,13 @@ export async function loadStoreData(appids: number[], want: { prices: boolean; t
     }
     if (want.tags) {
       const t = item.m_rgStoreTagIDs;
-      tags.set(id, Array.isArray(t) ? t.slice(0, STORE_TAG_COUNT) : []);
+      if (Array.isArray(t)) tags.set(id, t.slice(0, STORE_TAG_COUNT));
+      else if (!timedOut) tags.set(id, []);
     }
     if (!want.prices) continue;
     const bpo = item.m_BestPurchaseOption;
     const finalStr = bpo?.final_price_in_cents;
+    if (timedOut && !item.m_bIsFree && !finalStr) continue;
     const isFree = !!item.m_bIsFree || !finalStr;
     out.set(id, {
       isFree,
@@ -95,5 +132,6 @@ export async function loadStoreData(appids: number[], want: { prices: boolean; t
       formattedOriginal: bpo?.formatted_original_price,
     });
   }
+  if (timedOut) result.timedOut = true;
   return result;
 }

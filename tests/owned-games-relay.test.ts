@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { handleGetOwnedGames } from '../src/relay/owned-games';
+import { handleGetOwnedGames, OWNED_GAMES_STORE_TIMEOUT_MS } from '../src/relay/owned-games';
 
 function fakeBc() { const posted: any[] = []; return { posted, bc: { postMessage: (m: any) => posted.push(m) } as any }; }
 
@@ -105,4 +105,63 @@ test('includePrices + includeTags makes one HintLoadStoreApps call', async () =>
   expect(calls[0].req.include_tag_count).toBe(20);
   expect(posted[0].result.games[0].price).toBeDefined();
   expect(posted[0].result.games.map((g: any) => g.tags)).toEqual([[19], []]);
+});
+
+/** Resolves 'still pending' instead of hanging the run if `p` never settles. */
+async function within<T>(p: Promise<T>, ms = 2000): Promise<T | 'still pending'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<'still pending'>((r) => { timer = setTimeout(() => r('still pending'), ms); });
+  try { return await Promise.race([p, guard]); } finally { clearTimeout(timer); }
+}
+
+test('store timeout constant leaves room inside the 20 s Main wait', () => {
+  expect(OWNED_GAMES_STORE_TIMEOUT_MS).toBe(14_000);
+});
+
+test('a hung store load still posts ready:true; apps still loading get no price and no tags', async () => {
+  const g = globalThis as any;
+  const origWindow = g.window;
+  try {
+    const inflight = new Map<number, unknown>();
+    g.window = {
+      collectionStore: { allGamesCollection: { allApps: [
+        { appid: 10, display_name: 'Loaded', app_type: 1, minutes_playtime_forever: 1 },
+        { appid: 11, display_name: 'Pending', app_type: 1, minutes_playtime_forever: 1 },
+      ] } },
+      StoreItemCache: {
+        m_setUnavailableApps: new Set(), m_setUnavailableDueToCountryRestrictionApps: new Set(), m_mapAppsInFlight: inflight,
+        HintLoadStoreApps: () => { inflight.set(11, { dataRequest: {} }); return new Promise(() => {}); },
+        GetApp: (id: number) => (id === 10
+          ? { m_strName: 'Loaded', m_bIsFree: false, m_rgStoreTagIDs: [19], m_BestPurchaseOption: { final_price_in_cents: '100', formatted_final_price: '$1.00' } }
+          : { m_strName: 'Pending' }),
+      },
+    };
+    const { posted, bc } = fakeBc();
+    const deps = { fetchTagNames: async () => new Map([[19, 'Action']]), storeTimeoutMs: 30 };
+    const done = await within(handleGetOwnedGames({ kind: 'get-owned-games', requestId: 7, includePrices: true, includeTags: true }, bc, deps));
+    expect(done).not.toBe('still pending');
+    const r = posted[0].result;
+    expect(r.ready).toBe(true);
+    expect(r.games[0].price.finalMinor).toBe(100);
+    expect(r.games[0].tags).toEqual([19]);
+    expect(r.games[1].price).toBeUndefined();
+    expect('tags' in r.games[1]).toBe(false);
+    expect(r.tagNames).toEqual({ '19': 'Action' });
+    expect(r.currency).toBe('USD');
+  } finally { g.window = origWindow; }
+});
+
+test('a hung tag-name fetch still posts; tagNames is {}', async () => {
+  const g = globalThis as any;
+  const origWindow = g.window;
+  try {
+    tagWindow({ 10: [19] });
+    const { posted, bc } = fakeBc();
+    const deps = { fetchTagNames: () => new Promise<Map<number, string>>(() => {}), storeTimeoutMs: 30 };
+    const done = await within(handleGetOwnedGames({ kind: 'get-owned-games', requestId: 8, includePrices: false, includeTags: true }, bc, deps));
+    expect(done).not.toBe('still pending');
+    expect(posted[0].result.ready).toBe(true);
+    expect(posted[0].result.games[0].tags).toEqual([19]);
+    expect(posted[0].result.tagNames).toEqual({});
+  } finally { g.window = origWindow; }
 });
