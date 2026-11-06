@@ -2,19 +2,31 @@
 // friends are other people's personal data and third-party plugins may hold Capability.Steam.
 import { createRelayChannel } from '../relay/channel';
 import { makeRelayCall } from '../relay/call';
-import type { FriendsListResult } from './types';
+import type { FriendDataOutcome, FriendsListResult } from './types';
 
-const FRIENDS_REQUEST_ID_BASE = 300_000;
+// 300_000 is taken by api/keys.ts on the same relay channel.
+const FRIENDS_REQUEST_ID_BASE = 400_000;
 const GET_FRIENDS_TIMEOUT_MS = 5000;
+/** Main-side wait for one friend's data; the relay caps the job itself at 25 s. */
+const GET_FRIEND_DATA_TIMEOUT_MS = 30000;
+
+function envTimeoutMs(name: string, fallback: number): number {
+  const raw = typeof process !== 'undefined' ? process.env?.[name] : undefined;
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
 
 function getFriendsTimeoutMs(): number {
-  const raw = typeof process !== 'undefined' ? process.env?.['SB_FRIENDS_RELAY_TIMEOUT_MS'] : undefined;
-  const n = raw ? Number(raw) : NaN;
-  return Number.isFinite(n) && n > 0 ? n : GET_FRIENDS_TIMEOUT_MS;
+  return envTimeoutMs('SB_FRIENDS_RELAY_TIMEOUT_MS', GET_FRIENDS_TIMEOUT_MS);
+}
+
+export function getFriendDataTimeoutMs(): number {
+  return envTimeoutMs('SB_FRIEND_DATA_RELAY_TIMEOUT_MS', GET_FRIEND_DATA_TIMEOUT_MS);
 }
 
 export interface FriendsClient {
   getFriends(): Promise<FriendsListResult>;
+  getFriendData(steamId: string): Promise<FriendDataOutcome>;
 }
 
 export function makeFriendsClient(relaySecret?: string): FriendsClient {
@@ -22,5 +34,10 @@ export function makeFriendsClient(relaySecret?: string): FriendsClient {
   return {
     getFriends: () => call<FriendsListResult>('get-friends', {}, 'friends-ok',
       (m) => m.result as FriendsListResult, { ready: false, friends: [] }, getFriendsTimeoutMs()),
+    getFriendData: (steamId) => {
+      const timeoutMs = getFriendDataTimeoutMs();
+      return call<FriendDataOutcome>('get-friend-data', { steamId, deadlineAt: Date.now() + timeoutMs }, 'friend-data-ok',
+        (m) => m.outcome as FriendDataOutcome, { ok: false, code: 'sb_collection_timeout' }, timeoutMs);
+    },
   };
 }

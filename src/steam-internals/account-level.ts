@@ -33,7 +33,8 @@ async function cmLevel(): Promise<number | undefined> {
   } catch { return undefined; }
 }
 
-async function miniprofileLevel(accountId: number | undefined): Promise<number | undefined> {
+/** Level of any account (also a friend's) via steam-chat.com miniprofile; undefined on failure. */
+export async function miniprofileLevel(accountId: number | undefined): Promise<number | undefined> {
   if (!accountId) return undefined;
   // Steam's internal authenticated axios client (steam-chat.com is CORS-allowed
   // for steamloopback.host, unlike steamcommunity.com).

@@ -31,7 +31,7 @@ import { createRelayChannel, isTagged, type RelayPoster } from './channel';
 import { handleActivateProductKey } from './key-activation';
 import { handleGetMachineId } from './machine-id';
 import { handleGetOwnedGames } from './owned-games';
-import { handleGetFriends } from '../friends/relay';
+import { handleGetFriends, handleGetFriendData } from '../friends/relay';
 import { handleGetInventory } from './inventory';
 import { handleGetAccountLevel } from './account-level';
 import { handleGetAccountCreated } from './account-created';
@@ -336,6 +336,9 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
         break;
       case 'get-friends':
         handleGetFriends(msg, poster);
+        break;
+      case 'get-friend-data':
+        void handleGetFriendData(msg, poster);
         break;
       case 'get-inventory':
         void handleGetInventory(msg, poster);

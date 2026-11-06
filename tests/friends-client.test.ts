@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { RELAY_CHANNEL } from '../src/relay/protocol';
-import { makeFriendsClient } from '../src/friends/client';
+import { makeFriendsClient, getFriendDataTimeoutMs } from '../src/friends/client';
 
 test('getFriends round-trips via the relay', async () => {
   const fake = new BroadcastChannel(RELAY_CHANNEL);
@@ -21,4 +21,43 @@ test('getFriends resolves the fallback on timeout', async () => {
   try {
     expect(await makeFriendsClient().getFriends()).toEqual({ ready: false, friends: [] });
   } finally { delete process.env['SB_FRIENDS_RELAY_TIMEOUT_MS']; }
+});
+
+const FRIEND_ID = '76561198000000001';
+
+test('getFriendData posts steamId and deadlineAt and resolves the outcome', async () => {
+  const fake = new BroadcastChannel(RELAY_CHANNEL);
+  let got: { requestId?: number; steamId?: string; deadlineAt?: number } | undefined;
+  fake.addEventListener('message', (ev: MessageEvent) => {
+    const m = ev.data as { kind?: string; requestId?: number; steamId?: string; deadlineAt?: number } | undefined;
+    if (m?.kind !== 'get-friend-data') return;
+    got = m;
+    fake.postMessage({ kind: 'friend-data-ok', requestId: m.requestId, outcome: { ok: false, code: 'sb_not_a_friend' } });
+  });
+  const before = Date.now();
+  try {
+    const r = await makeFriendsClient().getFriendData(FRIEND_ID);
+    expect(r).toEqual({ ok: false, code: 'sb_not_a_friend' });
+    expect(got?.steamId).toBe(FRIEND_ID);
+    expect(got?.requestId).toBe(400_000);
+    expect(got!.deadlineAt!).toBeGreaterThanOrEqual(before + 30000);
+    expect(got!.deadlineAt!).toBeLessThanOrEqual(Date.now() + 30000);
+  } finally { fake.close(); }
+});
+
+test('getFriendData resolves sb_collection_timeout when the relay is silent', async () => {
+  process.env['SB_FRIEND_DATA_RELAY_TIMEOUT_MS'] = '30';
+  try {
+    expect(await makeFriendsClient().getFriendData(FRIEND_ID)).toEqual({ ok: false, code: 'sb_collection_timeout' });
+  } finally { delete process.env['SB_FRIEND_DATA_RELAY_TIMEOUT_MS']; }
+});
+
+test('getFriendDataTimeoutMs defaults to 30 s and honours a valid override', () => {
+  try {
+    expect(getFriendDataTimeoutMs()).toBe(30000);
+    process.env['SB_FRIEND_DATA_RELAY_TIMEOUT_MS'] = 'nope';
+    expect(getFriendDataTimeoutMs()).toBe(30000);
+    process.env['SB_FRIEND_DATA_RELAY_TIMEOUT_MS'] = '1234';
+    expect(getFriendDataTimeoutMs()).toBe(1234);
+  } finally { delete process.env['SB_FRIEND_DATA_RELAY_TIMEOUT_MS']; }
 });

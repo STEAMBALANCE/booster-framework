@@ -192,6 +192,9 @@ export interface GetOwnedGamesRequest { kind: 'get-owned-games'; requestId: numb
 export interface OwnedGamesOk { kind: 'owned-games-ok'; requestId: number; result: import('../api/api-types').OwnedGamesResult; }
 export interface GetFriendsRequest { kind: 'get-friends'; requestId: number; }
 export interface FriendsOk { kind: 'friends-ok'; requestId: number; result: import('../friends/types').FriendsListResult; }
+/** deadlineAt: unix ms after which Main no longer waits — a job still queued by then is skipped. */
+export interface GetFriendDataRequest { kind: 'get-friend-data'; requestId: number; steamId: string; deadlineAt: number; }
+export interface FriendDataOk { kind: 'friend-data-ok'; requestId: number; outcome: import('../friends/types').FriendDataOutcome; }
 export interface GetInventoryRequest { kind: 'get-inventory'; requestId: number; options: { apps?: import('../api/api-types').AppContext[]; maxItemsPerApp?: number; includeIcons?: boolean }; }
 export interface InventoryOk { kind: 'inventory-ok'; requestId: number; result: import('../api/api-types').InventoryResult; }
 export interface GetAccountLevelRequest { kind: 'get-account-level'; requestId: number; accountId: number | undefined; }
@@ -302,6 +305,7 @@ export type MainToShared =
   | ActivateProductKeyRequest
   | GetOwnedGamesRequest
   | GetFriendsRequest
+  | GetFriendDataRequest
   | GetInventoryRequest
   | GetAccountLevelRequest
   | GetParentalStateRequest
@@ -330,6 +334,7 @@ export type SharedToMain =
   | ActivateProductKeyError
   | OwnedGamesOk
   | FriendsOk
+  | FriendDataOk
   | InventoryOk
   | AccountLevelOk
   | ParentalStateOk
