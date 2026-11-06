@@ -2,6 +2,7 @@ import type { SteamApi, SteamUser, MachineId, OwnedGamesResult, AppContext, Inve
 import type { Registry } from '../registry';
 import type { Bridge } from '../bridge';
 import { createRelayChannel } from '../relay/channel';
+import { makeRelayCall } from '../relay/call';
 import { deriveCurrency, parseBalanceNumber } from '../steam-internals/currency-map';
 import { currencyForStoreCountry } from '../steam-internals/country-to-currency';
 import { readCurrentSteamId64FromStoreGlobal, steamId64ToAccountId } from '../steam-internals/steam-id';
@@ -144,25 +145,11 @@ export function makeSteamApi(registry: Registry, bridge: Bridge, relaySecret?: s
   // getter responses can't be misrouted to the openUrl pending map. Declared
   // inside the closure so each makeSteamApi() instance has its own counter,
   // not shared across instances.
-  let userExtraNextRequestId = 200_000;
+  const relayCall = makeRelayCall(ch, 200_000);
 
-  // Generic relay round-trip: post {kind:reqKind, requestId, ...payload}, await a
-  // {kind:okKind, requestId} reply, resolve pick(reply) or `fallback` on timeout.
-  // Uses the userExtraNextRequestId id-space + a fresh self-removing listener
-  // (NOT the openUrl `pending` map). Never rejects.
+  // Generic relay round-trip (see relay/call.ts); the default timeout is resolved per call.
   function callRelay<T>(reqKind: string, payload: object, okKind: string, pick: (m: any) => T, fallback: T, timeoutMs?: number): Promise<T> {
-    return new Promise<T>((resolve) => {
-      const requestId = userExtraNextRequestId++;
-      const timer = setTimeout(() => { off(); resolve(fallback); }, timeoutMs ?? getUserExtraTimeoutMs());
-      const off = ch.onMessage((data) => {
-        const m = data as { kind?: string; requestId?: number } | undefined;
-        if (m?.kind !== okKind || m?.requestId !== requestId) return;
-        clearTimeout(timer);
-        off();
-        resolve(pick(m));
-      });
-      ch.post({ kind: reqKind, requestId, ...payload });
-    });
+    return relayCall(reqKind, payload, okKind, pick, fallback, timeoutMs ?? getUserExtraTimeoutMs());
   }
 
   function callRelayGetAccountSettings(): Promise<{ email?: string; emailValidated?: boolean }> {
