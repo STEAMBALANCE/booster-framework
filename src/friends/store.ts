@@ -24,13 +24,18 @@ export function statusFromPersona(state: number, appId: number): FriendStatus {
   return state === 3 || state === 4 ? 'away' : 'online';
 }
 
-function mapPlayer(p: any): FriendSummary {
+/** undefined for a player without a usable id: it would reach the wire as
+ *  steam_id "undefined" / account_id null and could never be looked up. */
+function mapPlayer(p: any): FriendSummary | undefined {
+  const steamId = p.steamid64 === undefined || p.steamid64 === null ? '' : String(p.steamid64);
+  const accountId = Number(p.accountid);
+  if (!/^\d+$/.test(steamId) || !Number.isInteger(accountId) || accountId <= 0) return undefined;
   const persona = p.persona ?? {};
   const appId = Number(persona.m_unGamePlayedAppID) || 0;
   const lastSeen = Number(persona.m_rtLastSeenOnline) || 0;
   return {
-    steamId: String(p.steamid64),
-    accountId: Number(p.accountid),
+    steamId,
+    accountId,
     personaName: persona.m_strPlayerName || undefined,
     nickname: p.has_nickname && p.nickname ? String(p.nickname) : undefined,
     avatarUrl: avatarUrlFromHash(persona.m_strAvatarHash),
@@ -49,7 +54,13 @@ export function readFriendsList(): FriendsListResult {
   const connected = isCmConnected();
   if (store?.friends_list_ready !== true) return { ready: false, connected, friends: [] };
   const all: any[] = Array.isArray(store.all_friends) ? store.all_friends : [];
-  return { ready: true, connected, friends: all.filter((p) => p?.is_friend === true).map(mapPlayer) };
+  const friends: FriendSummary[] = [];
+  for (const p of all) {
+    if (p?.is_friend !== true) continue;
+    const f = mapPlayer(p);
+    if (f) friends.push(f);
+  }
+  return { ready: true, connected, friends };
 }
 
 export function findFriend(steamId: string): FriendSummary | undefined {

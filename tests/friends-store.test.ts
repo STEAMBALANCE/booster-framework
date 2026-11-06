@@ -77,3 +77,18 @@ test('findFriend hit and miss', () => {
   expect(findFriend('76561198000000001')?.accountId).toBe(39734273);
   expect(findFriend('76561198000000009')).toBeUndefined();
 });
+
+test('skips players without a usable steamid64 or account id', () => {
+  setStore({ friends_list_ready: true, all_friends: [
+    player({ steamid64: undefined }),
+    player({ steamid64: '' }),
+    player({ steamid64: null }),
+    player({ steamid64: '76561198000000003', accountid: undefined }),
+    player({ steamid64: '76561198000000004', accountid: 'x' }),
+    player({ steamid64: '76561198000000005', accountid: 0 }),
+    player(),
+  ] });
+  expect(readFriendsList().friends.map((f) => f.steamId)).toEqual(['76561198000000001']);
+  expect(findFriend('undefined')).toBeUndefined();
+  expect(findFriend('76561198000000003')).toBeUndefined();
+});
