@@ -214,11 +214,14 @@ test('cache: a repeat within 5 min reuses the result and its capturedAt', async 
 });
 
 test('concurrent calls for one friend share one collection', async () => {
-  const f = makeFake();
-  const [r1, r2] = await Promise.all([f.collect(A), f.collect(A)]);
+  // A failure is never cached, so only the in-flight sharing can keep this to one collection.
+  const f = makeFake({ fetchOwnedGames: async () => { throw new Error('sb_steam_error: GetOwnedGames eresult 2'); } });
+  const [r1, r2] = await Promise.all([within(f.collect(A)), within(f.collect(A))]);
   expect(f.calls.owned).toBe(1);
-  expect(r1).toEqual(r2);
-  expect(r1.ok).toBe(true);
+  expect(r1).toEqual({ ok: false, code: 'sb_steam_error', message: 'GetOwnedGames eresult 2' });
+  expect(r2).toBe(r1);
+  await within(f.collect(A));
+  expect(f.calls.owned).toBe(2);
 });
 
 test('serial queue: the next friend waits for the running collection', async () => {
