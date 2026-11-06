@@ -257,7 +257,7 @@ declare global {
   // {op:'list'} | {op:'friend', steamId}. The friends client stays internal
   // (not on SteamApi). Non-enumerable so it doesn't appear in Object.keys(window).
   if (sec.friendsData) {
-    const friends = makeFriendsClient(sec.relaySecret);
+    const friends = makeFriendsClient(sec.relaySecret, registry);
     Object.defineProperty(window, sec.friendsData, {
       value: (req: unknown) => dispatchFriendsCall({ steam, friends }, req),
       enumerable: false,

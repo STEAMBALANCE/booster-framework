@@ -2,6 +2,7 @@
 // friends are other people's personal data and third-party plugins may hold Capability.Steam.
 import { createRelayChannel } from '../relay/channel';
 import { makeRelayCall } from '../relay/call';
+import type { Registry } from '../registry';
 import type { FriendDataOutcome, FriendsListResult } from './types';
 
 // 300_000 is taken by api/keys.ts on the same relay channel.
@@ -29,8 +30,20 @@ export interface FriendsClient {
   getFriendData(steamId: string): Promise<FriendDataOutcome>;
 }
 
-export function makeFriendsClient(relaySecret?: string): FriendsClient {
-  const call = makeRelayCall(createRelayChannel(relaySecret), FRIENDS_REQUEST_ID_BASE);
+export function makeFriendsClient(
+  relaySecret?: string,
+  // The channel is released on framework re-injection (rollbackAll), like the
+  // steam / keys / ui channels; calls still pending then resolve their fallbacks.
+  registry?: Registry,
+  // Test-only seam: inject a fake BroadcastChannel constructor.
+  _bcCtor?: new (channel: string) => BroadcastChannel,
+): FriendsClient {
+  const ch = createRelayChannel(relaySecret, _bcCtor);
+  registry?.push({
+    description: 'friends-bc',
+    undo: () => { try { ch.close(); } catch { /* */ } },
+  });
+  const call = makeRelayCall(ch, FRIENDS_REQUEST_ID_BASE);
   return {
     getFriends: () => call<FriendsListResult>('get-friends', {}, 'friends-ok',
       (m) => m.result as FriendsListResult, { ready: false, friends: [] }, getFriendsTimeoutMs()),

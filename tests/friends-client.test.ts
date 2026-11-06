@@ -1,6 +1,7 @@
 import { test, expect } from 'bun:test';
 import { RELAY_CHANNEL } from '../src/relay/protocol';
 import { makeFriendsClient, getFriendDataTimeoutMs } from '../src/friends/client';
+import { createRegistry } from '../src/registry';
 
 test('getFriends round-trips via the relay', async () => {
   const fake = new BroadcastChannel(RELAY_CHANNEL);
@@ -60,4 +61,20 @@ test('getFriendDataTimeoutMs defaults to 30 s and honours a valid override', () 
     process.env['SB_FRIEND_DATA_RELAY_TIMEOUT_MS'] = '1234';
     expect(getFriendDataTimeoutMs()).toBe(1234);
   } finally { delete process.env['SB_FRIEND_DATA_RELAY_TIMEOUT_MS']; }
+});
+
+test('the relay channel is closed on registry rollback', () => {
+  const closed: string[] = [];
+  class FakeBC {
+    constructor(public name: string) {}
+    postMessage() {}
+    addEventListener() {}
+    removeEventListener() {}
+    close() { closed.push(this.name); }
+  }
+  const registry = createRegistry();
+  makeFriendsClient(undefined, registry, FakeBC as never);
+  expect(registry.size()).toBe(1);
+  registry.rollbackAll();
+  expect(closed).toEqual([RELAY_CHANNEL]);
 });
