@@ -461,6 +461,13 @@ export function makeSteamApi(registry: Registry, bridge: Bridge, relaySecret?: s
         (m) => m.level as number | undefined, undefined);
     },
 
+    async getAccountCreatedAt(): Promise<number | undefined> {
+      const steamId = await resolveCurrentSteamId();
+      if (!steamId) return undefined;
+      return callRelay('get-account-created', { steamId }, 'account-created-ok',
+        (m) => (typeof m.createdAt === 'number' ? m.createdAt : undefined), undefined);
+    },
+
     getParentalState(): Promise<ParentalState | undefined> {
       return callRelay('get-parental-state', {}, 'parental-state-ok',
         (m) => m.state as ParentalState | undefined, undefined);

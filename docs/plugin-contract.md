@@ -222,6 +222,12 @@ manifest-записи плагина.
 (`Player.GetGameBadgeLevels`), затем miniprofile-fallback; никогда не throw;
 `undefined` при недоступности. Подробнее —
 [`./steam-api.md`](./steam-api.md#getaccountlevel-promisenumber--undefined),
+`getAccountCreatedAt(): Promise<number | undefined>` — дата создания аккаунта
+Steam, unix-секунды. Добывается relay-side через CM
+(`Player.GetPlayerLinkDetails`); никогда не throw; `undefined` при
+недоступности. Подробнее —
+[`./steam-api.md`](./steam-api.md#getaccountcreatedat-promisenumber--undefined).
+
 `getParentalState(): Promise<ParentalState | undefined>` — состояние семейного
 просмотра Steam (Family View). `{everEnabled, locked}`; `locked: true` означает,
 что библиотека и инвентарь закрыты PIN-кодом и любые прочитанные из них данные

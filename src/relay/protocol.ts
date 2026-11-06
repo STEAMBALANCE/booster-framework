@@ -198,6 +198,8 @@ export interface GetParentalStateRequest { kind: 'get-parental-state'; requestId
 export interface ParentalStateOk { kind: 'parental-state-ok'; requestId: number; state: import('../api/api-types').ParentalState | undefined; }
 export interface GetAvatarRequest { kind: 'get-avatar'; requestId: number; steamId: string; }
 export interface AvatarOk { kind: 'avatar-ok'; requestId: number; dataUrl: string | undefined; }
+export interface GetAccountCreatedRequest { kind: 'get-account-created'; requestId: number; steamId: string; }
+export interface AccountCreatedOk { kind: 'account-created-ok'; requestId: number; createdAt: number | undefined; }
 
 // ─────────── Key activation (one-shot RPC) ───────────
 // Carries only {key} inbound and an already-decoded {outcome} | {error}
@@ -300,7 +302,8 @@ export type MainToShared =
   | GetInventoryRequest
   | GetAccountLevelRequest
   | GetParentalStateRequest
-  | GetAvatarRequest;
+  | GetAvatarRequest
+  | GetAccountCreatedRequest;
 
 export type SharedToMain =
   | AttachPopupResponse
@@ -326,7 +329,8 @@ export type SharedToMain =
   | InventoryOk
   | AccountLevelOk
   | ParentalStateOk
-  | AvatarOk;
+  | AvatarOk
+  | AccountCreatedOk;
 
 export type RelayMessage = MainToShared | SharedToMain;
 

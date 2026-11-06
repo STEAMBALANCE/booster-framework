@@ -618,6 +618,12 @@ export interface SteamApi {
    *  Never rejects. Gated under Capability.Steam. */
   getAccountLevel(): Promise<number | undefined>;
 
+  /** Creation time of the current Steam account, unix SECONDS, read relay-side
+   *  over the client CM (Player.GetPlayerLinkDetails). undefined = unavailable
+   *  (steamId unresolved or Steam failure). Never rejects. Gated under
+   *  Capability.Steam. */
+  getAccountCreatedAt(): Promise<number | undefined>;
+
   /** Steam Family View (parental controls) state. `locked: true` means the
    *  library and inventory stores are PIN-gated, so anything read from them is
    *  unreliable. Returns undefined when the state cannot be determined — treat

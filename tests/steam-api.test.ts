@@ -609,3 +609,45 @@ test('getOwnedGames({includeTags}) resolves the fallback after SB_OWNED_GAMES_RE
   expect(r).toEqual({ games: [], pricesIncluded: false, ready: false });
   delete process.env['SB_OWNED_GAMES_RELAY_TIMEOUT_MS'];
 });
+
+test('getAccountCreatedAt without a steamId resolves undefined and posts nothing', async () => {
+  process.env['SB_STORE_COUNTRY_STEAMID_WAIT_MS'] = '30';
+  try {
+    delete (globalThis as Record<string, unknown>)['g_AccountID'];
+    const win = new Window();
+    // @ts-expect-error
+    globalThis.window = win;
+    const fake = new BroadcastChannel(RELAY_CHANNEL);
+    let asked = false;
+    fake.addEventListener('message', (ev: MessageEvent) => {
+      if ((ev.data as { kind?: string } | undefined)?.kind === 'get-account-created') asked = true;
+    });
+    const api = makeSteamApi(createRegistry(), fakeBridge);
+    expect(await api.getAccountCreatedAt()).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(asked).toBe(false);
+    fake.close();
+  } finally {
+    delete process.env['SB_STORE_COUNTRY_STEAMID_WAIT_MS'];
+  }
+});
+
+test('getAccountCreatedAt round-trips via the relay with the current steamId', async () => {
+  const win = new Window();
+  // @ts-expect-error
+  globalThis.window = win;
+  const fake = new BroadcastChannel(RELAY_CHANNEL);
+  let forwarded: string | undefined;
+  fake.addEventListener('message', (ev: MessageEvent) => {
+    const m = ev.data as { kind?: string; requestId?: number; steamId?: string } | undefined;
+    if (m?.kind !== 'get-account-created') return;
+    forwarded = m.steamId;
+    fake.postMessage({ kind: 'account-created-ok', requestId: m.requestId, createdAt: 1174717905 });
+  });
+  const api = makeSteamApi(createRegistry(), fakeBridge);
+  fake.postMessage({ kind: 'user-snapshot', snapshot: { accountName: 'm', steamId: '76561198094346560' } });
+  await new Promise((r) => setTimeout(r, 5));
+  expect(await api.getAccountCreatedAt()).toBe(1174717905);
+  expect(forwarded).toBe('76561198094346560');
+  fake.close();
+});

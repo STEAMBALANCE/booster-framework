@@ -19,6 +19,7 @@ interface SteamApi {
   getOwnedGames(options?: { includePrices?: boolean; includeTags?: boolean }): Promise<OwnedGamesResult>;
   getInventory(options?: { apps?: AppContext[]; maxItemsPerApp?: number; includeIcons?: boolean }): Promise<InventoryResult>;
   getAccountLevel(): Promise<number | undefined>;
+  getAccountCreatedAt(): Promise<number | undefined>;
   getParentalState(): Promise<ParentalState | undefined>;
   getAvatarDataUrl(): Promise<string | null>;
 }
@@ -698,6 +699,21 @@ const level = await ctx.sb.steam.getAccountLevel(); // 42 | undefined
 - `accountId` is derived from the current user snapshot (`SteamUser.accountId`)
   and forwarded to the relay so the miniprofile fallback targets the right
   account.
+- Gated under `Capability.Steam`.
+
+---
+
+## `getAccountCreatedAt(): Promise<number | undefined>`
+
+Returns the creation time of the current Steam account as unix **seconds**.
+Read relay-side over the client CM (`Player.GetPlayerLinkDetails`).
+
+```ts
+const createdAt = await ctx.sb.steam.getAccountCreatedAt(); // 1174717905 | undefined
+```
+
+- **Never rejects.** Returns `undefined` if the current `steamId` can't be
+  resolved or Steam fails to answer.
 - Gated under `Capability.Steam`.
 
 ---

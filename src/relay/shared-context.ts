@@ -33,6 +33,7 @@ import { handleGetMachineId } from './machine-id';
 import { handleGetOwnedGames } from './owned-games';
 import { handleGetInventory } from './inventory';
 import { handleGetAccountLevel } from './account-level';
+import { handleGetAccountCreated } from './account-created';
 import { handleGetParentalState } from './parental';
 import { handleGetAvatar } from './avatar';
 import { installTabMemoryGuard, uninstallTabMemoryGuard } from './tab-memory-guard';
@@ -334,6 +335,9 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
         break;
       case 'get-inventory':
         void handleGetInventory(msg, poster);
+        break;
+      case 'get-account-created':
+        void handleGetAccountCreated(msg, poster);
         break;
       case 'get-account-level':
         void handleGetAccountLevel(msg, poster);
