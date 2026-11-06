@@ -579,3 +579,33 @@ test('getStoreCurrency is undefined when neither balance nor mapped country', as
   expect(await api.getStoreCurrency()).toBeUndefined();
   fake.close();
 });
+
+test('getOwnedGames({includeTags}) posts includeTags and uses its own timeout', async () => {
+  const win = new Window();
+  // @ts-expect-error
+  globalThis.window = win;
+  const fake = new BroadcastChannel(RELAY_CHANNEL);
+  let seen: boolean | undefined;
+  fake.addEventListener('message', (ev: MessageEvent) => {
+    const m = ev.data as { kind?: string; requestId?: number; includeTags?: boolean } | undefined;
+    if (m?.kind !== 'get-owned-games') return;
+    seen = m.includeTags;
+    fake.postMessage({ kind: 'owned-games-ok', requestId: m.requestId, result: { games: [], pricesIncluded: false, ready: true, tagNames: {} } });
+  });
+  const api = makeSteamApi(createRegistry(), fakeBridge);
+  const r = await api.getOwnedGames({ includeTags: true });
+  expect(seen).toBe(true);
+  expect(r.tagNames).toEqual({});
+  fake.close();
+});
+
+test('getOwnedGames({includeTags}) resolves the fallback after SB_OWNED_GAMES_RELAY_TIMEOUT_MS', async () => {
+  const win = new Window();
+  // @ts-expect-error
+  globalThis.window = win;
+  process.env['SB_OWNED_GAMES_RELAY_TIMEOUT_MS'] = '50';
+  const api = makeSteamApi(createRegistry(), fakeBridge);
+  const r = await api.getOwnedGames({ includeTags: true });
+  expect(r).toEqual({ games: [], pricesIncluded: false, ready: false });
+  delete process.env['SB_OWNED_GAMES_RELAY_TIMEOUT_MS'];
+});

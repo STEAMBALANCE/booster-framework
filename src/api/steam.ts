@@ -35,6 +35,15 @@ export function getInventoryTimeoutMs(): number {
   return Number.isFinite(env) && env > 0 ? env : 25000;
 }
 
+/** getOwnedGames with includePrices/includeTags waits on StoreItemCache (one batched
+ *  GetItems over the whole library) plus the tag-name list, which blows the shared
+ *  5s budget on big libraries. Applies only to those options; plain calls keep 5s. */
+export function getOwnedGamesTimeoutMs(): number {
+  if (typeof process === 'undefined') return 20000;
+  const env = Number(process.env['SB_OWNED_GAMES_RELAY_TIMEOUT_MS']);
+  return Number.isFinite(env) && env > 0 ? env : 20000;
+}
+
 // Bounded wait for the first user-snapshot when resolving steamId for
 // getStoreCountry from a cold context. Short — getStoreCountry is best-effort.
 // Read at call-time (env override) so the rollback test can shorten it.
@@ -421,10 +430,13 @@ export function makeSteamApi(registry: Registry, bridge: Bridge, relaySecret?: s
       return callRelayGetMachineId();
     },
 
-    getOwnedGames(options?: { includePrices?: boolean }): Promise<OwnedGamesResult> {
-      return callRelay('get-owned-games', { includePrices: !!options?.includePrices },
+    getOwnedGames(options?: { includePrices?: boolean; includeTags?: boolean }): Promise<OwnedGamesResult> {
+      const includePrices = !!options?.includePrices;
+      const includeTags = !!options?.includeTags;
+      return callRelay('get-owned-games', { includePrices, includeTags },
         'owned-games-ok', (m) => m.result as OwnedGamesResult,
-        { games: [], pricesIncluded: !!options?.includePrices, ready: false });
+        { games: [], pricesIncluded: includePrices, ready: false },
+        includePrices || includeTags ? getOwnedGamesTimeoutMs() : undefined);
     },
 
     getInventory(options?: { apps?: AppContext[]; maxItemsPerApp?: number; includeIcons?: boolean }): Promise<InventoryResult> {

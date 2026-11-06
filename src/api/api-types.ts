@@ -470,6 +470,11 @@ export interface OwnedGame {
   readonly sizeOnDiskBytes?: number;
   /** Present only when getOwnedGames({includePrices:true}). */
   readonly price?: GamePrice;
+  /** Present only when getOwnedGames({includeTags:true}). Up to 20 store tag ids,
+   *  in StoreItem.m_rgStoreTagIDs order (by weight). [] = no tags or the app is
+   *  delisted / region-blocked; field absent = the store data failed to load.
+   *  Names: OwnedGamesResult.tagNames. */
+  readonly tags?: number[];
 }
 
 export interface OwnedGamesResult {
@@ -482,6 +487,10 @@ export interface OwnedGamesResult {
   /** Games dropped because they are borrowed via Family Sharing (the copy
    *  belongs to another account). 0 when the user is not in a family group. */
   readonly familySharedExcluded?: number;
+  /** Present only when getOwnedGames({includeTags:true}): tag id (as string) ->
+   *  localized name, only for ids occurring in `games[].tags`. `{}` if the tag
+   *  list could not be loaded (ids in `tags` are still valid). */
+  readonly tagNames?: Record<string, string>;
 }
 
 /** Steam Family View (parental controls) state. */
@@ -593,7 +602,7 @@ export interface SteamApi {
    *  current store prices (account currency) via the client's own GetItems.
    *  Ban-safe, client-side. Never rejects; ready=false if the library wasn't
    *  populated. Gated under Capability.Steam. */
-  getOwnedGames(options?: { includePrices?: boolean }): Promise<OwnedGamesResult>;
+  getOwnedGames(options?: { includePrices?: boolean; includeTags?: boolean }): Promise<OwnedGamesResult>;
 
   /** The logged-in user's own tradable inventory (items + market hash names),
    *  complete even when the public inventory is private — read over the client's

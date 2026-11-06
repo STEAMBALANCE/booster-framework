@@ -16,7 +16,7 @@ interface SteamApi {
   getStoreCountry(): Promise<string | undefined>;
   getStoreCurrency(): Promise<string | undefined>;
   getMachineId(): Promise<MachineId | undefined>;
-  getOwnedGames(options?: { includePrices?: boolean }): Promise<OwnedGamesResult>;
+  getOwnedGames(options?: { includePrices?: boolean; includeTags?: boolean }): Promise<OwnedGamesResult>;
   getInventory(options?: { apps?: AppContext[]; maxItemsPerApp?: number; includeIcons?: boolean }): Promise<InventoryResult>;
   getAccountLevel(): Promise<number | undefined>;
   getParentalState(): Promise<ParentalState | undefined>;
@@ -492,6 +492,11 @@ interface OwnedGame {
   readonly sizeOnDiskBytes?: number;
   /** Present only when getOwnedGames({includePrices:true}). */
   readonly price?: GamePrice;
+  /** Present only when getOwnedGames({includeTags:true}). Up to 20 store tag ids,
+   *  in StoreItem.m_rgStoreTagIDs order (by weight). [] = no tags or the app is
+   *  delisted / region-blocked; field absent = the store data failed to load.
+   *  Names: OwnedGamesResult.tagNames. */
+  readonly tags?: number[];
 }
 ```
 
@@ -510,6 +515,10 @@ interface OwnedGamesResult {
   readonly ready: boolean;
   /** Games dropped because they are borrowed via Family Sharing. */
   readonly familySharedExcluded?: number;
+  /** Present only when getOwnedGames({includeTags:true}): tag id (as string) ->
+   *  localized name, only for ids occurring in `games[].tags`. `{}` if the tag
+   *  list could not be loaded (ids in `tags` are still valid). */
+  readonly tagNames?: Record<string, string>;
 }
 ```
 
@@ -535,10 +544,22 @@ for (const g of r.games) {
 // With prices:
 const rp = await ctx.sb.steam.getOwnedGames({ includePrices: true });
 ctx.log.info('library', { count: rp.games.length, currency: rp.currency });
+
+// With store tags (ids per game + names for the ids that occur):
+const rt = await ctx.sb.steam.getOwnedGames({ includeTags: true });
+const first = rt.games[0];
+const names = (first.tags ?? []).map((id) => rt.tagNames?.[String(id)]);
 ```
 
 - **Never rejects.** Returns `{ games: [], pricesIncluded, ready: false }` on
-  relay timeout (5 s default).
+  relay timeout: 5 s by default, 20 s when `includePrices` or `includeTags` is set
+  (one batched store load over the whole library; env `SB_OWNED_GAMES_RELAY_TIMEOUT_MS`
+  overrides the 20 s).
+- **`includeTags`** adds `OwnedGame.tags` (up to 20 tag ids per game, by weight) and
+  `OwnedGamesResult.tagNames` (id -> name, only ids present in the library). Tags ride the
+  same store load as `includePrices` (one call for both). Tag names are fetched in parallel;
+  if that fails `tagNames` is `{}` and the ids stay valid. `tags: []` means no tags or a
+  delisted / region-blocked app; no `tags` field means the store data did not load.
 - **Ban-safe.** `includePrices` rides `StoreItemCache.HintLoadStoreApps` —
   the client's own batched `IStoreBrowseService/GetItems`. No extra HTTP
   calls attributable to the plugin.

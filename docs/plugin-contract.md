@@ -205,7 +205,8 @@ manifest-записи плагина.
 никогда не throw; значения не логируются. Подробнее —
 [`./steam-api.md`](./steam-api.md#getmachineid-promisemachineid--undefined),
 `getOwnedGames(options?): Promise<OwnedGamesResult>` — owned-game library из
-`collectionStore`, опционально обогащённый ценами из `StoreItemCache`; ban-safe,
+`collectionStore`, опционально обогащённый ценами и тегами (`includePrices`, `includeTags`: `OwnedGame.tags`
+— id тегов, `OwnedGamesResult.tagNames` — id → имя) из `StoreItemCache`; ban-safe,
 никогда не throw; `ready: false` если collectionStore ещё не был заполнен.
 Игры, взятые по семейному доступу (Family Sharing), **исключаются** — их
 количество отдаётся в `familySharedExcluded`. Подробнее —
