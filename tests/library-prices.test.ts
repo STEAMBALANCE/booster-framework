@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { loadLibraryPrices } from '../src/steam-internals/library-prices';
+import { loadLibraryPrices, loadStoreData, STORE_TAG_COUNT } from '../src/steam-internals/library-prices';
 
 function fakeSic(opts: {
   byId: Record<number, any>;
@@ -8,14 +8,15 @@ function fakeSic(opts: {
   inflight?: Map<number, unknown>;
 }) {
   const hinted: number[][] = [];
+  const requests: any[] = [];
   (globalThis as any).window = { StoreItemCache: {
     m_setUnavailableApps: new Set(opts.unavailable ?? []),
     m_setUnavailableDueToCountryRestrictionApps: new Set(opts.region ?? []),
     m_mapAppsInFlight: opts.inflight ?? new Map(),
-    HintLoadStoreApps: async (ids: number[]) => { hinted.push(ids); },
+    HintLoadStoreApps: async (ids: number[], req: any) => { hinted.push(ids); requests.push(req); },
     GetApp: (id: number) => opts.byId[id],
   } };
-  return { hinted };
+  return { hinted, requests };
 }
 
 test('maps a paid app to GamePrice from m_BestPurchaseOption (raw fields, Valve-bug-safe)', async () => {
@@ -56,4 +57,50 @@ test('isFree dominates: m_bIsFree true forces finalMinor 0 even if a price is pr
   const p = (await loadLibraryPrices([12345])).get(12345);
   expect(p?.isFree).toBe(true);
   expect(p?.finalMinor).toBe(0);
+});
+
+test('loadStoreData with tags requests include_tag_count 20 and maps m_rgStoreTagIDs', async () => {
+  const { requests } = fakeSic({ byId: { 220: { m_rgStoreTagIDs: [1663, 19, 3942] } } });
+  const r = await loadStoreData([220], { prices: true, tags: true });
+  expect(requests[0].include_tag_count).toBe(20);
+  expect(r.tags.get(220)).toEqual([1663, 19, 3942]);
+});
+
+test('loadLibraryPrices does not request tags', async () => {
+  const { requests } = fakeSic({ byId: { 220: {} } });
+  await loadLibraryPrices([220]);
+  expect(requests[0].include_tag_count).toBeUndefined();
+});
+
+test('tags are capped at STORE_TAG_COUNT', async () => {
+  fakeSic({ byId: { 1: { m_rgStoreTagIDs: Array.from({ length: 25 }, (_, i) => i + 1) } } });
+  const r = await loadStoreData([1], { prices: false, tags: true });
+  expect(r.tags.get(1)).toEqual(Array.from({ length: STORE_TAG_COUNT }, (_, i) => i + 1));
+});
+
+test('delisted app gets []', async () => {
+  fakeSic({ byId: {}, unavailable: [999], region: [997] });
+  const r = await loadStoreData([999, 997], { prices: false, tags: true });
+  expect(r.tags.get(999)).toEqual([]);
+  expect(r.tags.get(997)).toEqual([]);
+});
+
+test('app missing for unknown reason has no tags entry', async () => {
+  fakeSic({ byId: {} });
+  const r = await loadStoreData([998], { prices: true, tags: true });
+  expect(r.tags.has(998)).toBe(false);
+});
+
+test('app without m_rgStoreTagIDs gets []', async () => {
+  fakeSic({ byId: { 5: { m_strName: 'X' } } });
+  const r = await loadStoreData([5], { prices: false, tags: true });
+  expect(r.tags.get(5)).toEqual([]);
+});
+
+test('tags-only request skips prices', async () => {
+  const { requests } = fakeSic({ byId: { 5: { m_bIsFree: true, m_rgStoreTagIDs: [1] } } });
+  const r = await loadStoreData([5], { prices: false, tags: true });
+  expect(r.prices.size).toBe(0);
+  expect(requests[0].include_all_purchase_options).toBeUndefined();
+  expect(requests[0].include_basic_info).toBe(true);
 });
