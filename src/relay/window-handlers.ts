@@ -99,17 +99,21 @@ export function makeWindowHandlers(args: {
   scope: ScopeLike;
   popups: Map<string, unknown>;
   windows: Map<string, WindowTracking>;
+  /** Ids reserved by attachPopup while it waits for the cold-start popup
+   *  pool. open-window must not claim one of these. */
+  pendingAttaches?: ReadonlyMap<string, unknown>;
   /** Per-launch relay secret — embedded into openWindow wrapper HTML so its
    *  BC posts are tagged. Omitted ⇒ untagged (tests / pre-secret injector). */
   relaySecret?: string;
 }) {
-  const { bc, scope, popups, windows, relaySecret } = args;
+  const { bc, scope, popups, windows, pendingAttaches, relaySecret } = args;
 
   // Defense-in-depth: an id is "taken" if EITHER an active attachPopup
-  // OR another open-window already owns it. Matches the framework-side
-  // single-namespace contract documented in ui.ts.
+  // (including one waiting for the cold-start pool) OR another open-window
+  // already owns it. Matches the framework-side single-namespace contract
+  // documented in ui.ts.
   function idTaken(id: string): boolean {
-    return popups.has(id) || windows.has(id);
+    return popups.has(id) || windows.has(id) || pendingAttaches?.has(id) === true;
   }
 
   function emitCloseEvent(windowId: string, reason: WindowCloseEvent['reason']): void {

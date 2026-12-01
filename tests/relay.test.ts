@@ -11,6 +11,23 @@ let stopRelay: (() => void) | null = null;
 // number so future changes to BC dispatch latency only need one tweak.
 const flushBC = () => new Promise((r) => setTimeout(r, 30));
 
+/** Poll the reply array until `pred` matches, or the timeout expires. Used by
+ *  tests whose relay path deliberately waits (e.g. cold-start template poll)
+ *  so they don't depend on one fixed sleep duration. */
+async function waitForReply(
+  replies: Array<Record<string, unknown>>,
+  pred: (r: Record<string, unknown>) => boolean,
+  timeoutMs = 1000,
+): Promise<Record<string, unknown> | undefined> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const hit = replies.find(pred);
+    if (hit) return hit;
+    if (Date.now() >= deadline) return undefined;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 // Mock the chromeless contextmenu template Steam exposes via
 // g_PopupManager.m_mapPopups.get('contextmenu_1_uid0'). Real-Steam values for
 // flags/target_browser/window_opener_id were captured by probe-steam-internal.
@@ -53,6 +70,10 @@ function installPopupManagerMock(opts: {
   // If true, the mock pool only has contextmenu_5_uid0 (not _1) — covers
   // the highest-numbered-pick path in getPopupTemplate.
   gappyPool?: boolean;
+  // If true, start with an empty pool (no contextmenu template). Used by the
+  // cold-start race test, which adds the template after the relay starts
+  // waiting — mirrors Steam creating its popup pool after plugin injection.
+  omitTemplate?: boolean;
   // Simulates Steam's PopupClass behavior. When true (default), Show()
   // fires `m_callbacks.onCreate` if the relay set it — mirroring fresh
   // popup creation. When false, Show() skips the callback dispatch —
@@ -136,14 +157,18 @@ function installPopupManagerMock(opts: {
     constructor: opts.popupCtor ?? (FakePopup as unknown as () => unknown),
   };
 
-  const map = opts.gappyPool
-    ? new Map([['contextmenu_5_uid0', cmEntry]])
-    : new Map([['contextmenu_1_uid0', cmEntry]]);
+  const map: Map<string, unknown> = opts.omitTemplate
+    // Mirror the cold-start state: the main shell is tracked, but Steam
+    // hasn't created any contextmenu template yet.
+    ? new Map([['SP Desktop_uid0', { m_strName: 'SP Desktop_uid0' }]])
+    : opts.gappyPool
+      ? new Map([['contextmenu_5_uid0', cmEntry]])
+      : new Map([['contextmenu_1_uid0', cmEntry]]);
   const pm = { m_mapPopups: map };
   // @ts-expect-error - mock g_PopupManager
   globalThis.g_PopupManager = pm;
   (win as unknown as { g_PopupManager: unknown }).g_PopupManager = pm;
-  return { fakeWindow };
+  return { fakeWindow, map, cmEntry };
 }
 
 beforeEach(() => {
@@ -252,6 +277,61 @@ test('tab-guard poll installs on an MWBM that appears after relay start (store-n
     expect(mwbm.GetTabForURL('https://steambalance.cc/booster/viral')).toBe('ignore');
   } finally {
     delete process.env['SB_TAB_GUARD_POLL_MS'];
+  }
+});
+
+test('relay external-window works when the MWBM store appears after start', async () => {
+  // Cold start: relay starts before MainWindowBrowserManager has a tabbed
+  // browser store. The external-window listener must still be installed, and
+  // the store must be attached once it appears — otherwise openExternalWindow
+  // is dead for the whole session.
+  process.env['SB_EXTERNAL_WINDOW_POLL_MS'] = '10';
+  try {
+    const { startRelay } = await import('../src/relay/shared-context');
+    stopRelay = startRelay(createScope());
+
+    const sender = new BroadcastChannel(RELAY_CHANNEL);
+    const replies: Array<Record<string, unknown>> = [];
+    sender.addEventListener('message', (e: MessageEvent) => {
+      replies.push(e.data as Record<string, unknown>);
+    });
+
+    let storeAttached = false;
+    const store = {
+      m_rgWebPageRequests: [] as Array<{ requestid: number; strURL: string }>,
+      m_nActiveWebpageRequestID: 0,
+      m_cbWebPageRequestsChanged: {
+        Register: (_cb: () => void) => { storeAttached = true; return () => {}; },
+      },
+      AddWebPageRequest(url: string, _makeActive: boolean) {
+        this.m_rgWebPageRequests.push({ requestid: 1, strURL: url });
+      },
+    };
+    // Steam finishes creating the tabbed browser store.
+    (globalThis as { MainWindowBrowserManager?: { m_tabbedBrowserStore?: unknown } })
+      .MainWindowBrowserManager!.m_tabbedBrowserStore = store;
+    // Wait until the readiness poll subscribes — not a fixed sleep, so a slow
+    // CI box cannot post external-window-open before the store is attached.
+    const attachDeadline = Date.now() + 1000;
+    while (!storeAttached && Date.now() < attachDeadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(storeAttached).toBe(true);
+
+    sender.postMessage({
+      kind: 'external-window-open',
+      requestId: 90, id: 'late-store', url: 'https://x.test/page',
+    });
+
+    const reply = await waitForReply(
+      replies,
+      (r) => r.kind === 'external-window-open-reply' && r.requestId === 90,
+    );
+    expect(reply?.ok).toBe(true);
+    expect(store.m_rgWebPageRequests.map((r) => r.strURL)).toContain('https://x.test/page');
+    sender.close();
+  } finally {
+    delete process.env['SB_EXTERNAL_WINDOW_POLL_MS'];
   }
 });
 
@@ -500,6 +580,254 @@ test('relay walks contextmenu pool when _1 is absent', async () => {
   // mock has only contextmenu_5_uid0 (no _1) — getPopupTemplate must
   // walk the pool, not hardcode _1.
   expect(replies.find((r) => r.kind === 'popup-attached' && r.requestId === 1)).toBeTruthy();
+  sender.close();
+});
+
+test('relay attach-popup waits for the contextmenu pool on a cold start', async () => {
+  // Regression: on a cold Steam start the framework can inject plugins
+  // before Steam creates its contextmenu popup pool. Before the fix,
+  // getPopupTemplate() returned null once and attachPopup() failed for the
+  // whole session — the plugin's UI button silently did nothing. The relay
+  // must poll until the pool appears instead of failing immediately.
+  const cap = newCapture();
+  const installed = installPopupManagerMock({ capture: cap, omitTemplate: true });
+
+  const { startRelay } = await import('../src/relay/shared-context');
+  stopRelay = startRelay(createScope());
+
+  const sender = new BroadcastChannel(RELAY_CHANNEL);
+  const replies: Array<Record<string, unknown>> = [];
+  sender.addEventListener('message', (e: MessageEvent) => {
+    replies.push(e.data as Record<string, unknown>);
+  });
+
+  sender.postMessage({
+    kind: 'attach-popup',
+    requestId: 71,
+    popupId: 'cold-start',
+    width: 320, height: 240, html: '<p>late</p>', hideOnBlur: true,
+  });
+
+  // Still inside the wait window: no error reply yet.
+  await new Promise((r) => setTimeout(r, 80));
+  expect(
+    replies.find((r) => r.kind === 'popup-attach-error' && r.requestId === 71),
+  ).toBeUndefined();
+
+  // Steam finishes creating the pool.
+  installed.map.set('contextmenu_1_uid0', installed.cmEntry);
+
+  const reply = await waitForReply(
+    replies,
+    (r) => r.kind === 'popup-attached' && r.requestId === 71,
+  );
+  expect(reply).toBeTruthy();
+  expect(cap.constructor.calls.length).toBe(1);
+  expect(cap.writtenHtml.last).toBe('<p>late</p>');
+  sender.close();
+});
+
+test('relay cold-start wait does not let a concurrent attach duplicate the popup', async () => {
+  // Regression: the new async template wait yields for seconds. A second
+  // attach for the same id that arrives during that window must be rejected,
+  // not start its own wait and create a second native popup.
+  const cap = newCapture();
+  const installed = installPopupManagerMock({ capture: cap, omitTemplate: true });
+  const { startRelay } = await import('../src/relay/shared-context');
+  stopRelay = startRelay(createScope());
+
+  const sender = new BroadcastChannel(RELAY_CHANNEL);
+  const replies: Array<Record<string, unknown>> = [];
+  sender.addEventListener('message', (e: MessageEvent) => {
+    replies.push(e.data as Record<string, unknown>);
+  });
+
+  sender.postMessage({
+    kind: 'attach-popup',
+    requestId: 81, popupId: 'cold-dup',
+    width: 320, height: 240, html: '<p>one</p>', hideOnBlur: false,
+  });
+  // BroadcastChannel messages are ordered; a navigate reply proves the
+  // attach handler already ran and reserved the id before its wait.
+  sender.postMessage({ kind: 'navigate', requestId: 82, url: 'https://x.test/barrier-1' });
+  expect(
+    await waitForReply(replies, (r) => r.kind === 'navigate-done' && r.requestId === 82),
+  ).toBeTruthy();
+
+  sender.postMessage({
+    kind: 'attach-popup',
+    requestId: 83, popupId: 'cold-dup',
+    width: 320, height: 240, html: '<p>two</p>', hideOnBlur: false,
+  });
+  sender.postMessage({ kind: 'navigate', requestId: 84, url: 'https://x.test/barrier-2' });
+  expect(
+    await waitForReply(replies, (r) => r.kind === 'navigate-done' && r.requestId === 84),
+  ).toBeTruthy();
+
+  // Steam finishes creating the pool: the first attach completes, the second
+  // must have already failed instead of creating a duplicate.
+  installed.map.set('contextmenu_1_uid0', installed.cmEntry);
+  expect(
+    await waitForReply(replies, (r) => r.kind === 'popup-attached' && r.requestId === 81),
+  ).toBeTruthy();
+  const second = await waitForReply(replies, (r) => r.requestId === 83);
+  expect(second?.kind).toBe('popup-attach-error');
+  expect(cap.constructor.calls.length).toBe(1);
+  sender.close();
+});
+
+test('relay cold-start wait rejects an open-window that tries to take the reserved id', async () => {
+  // The pending attach owns the id even though `popups`/`windows` are still
+  // empty. open-window must see that reservation and reject with a collision,
+  // not fall through to its own (template-less) creation path.
+  const cap = newCapture();
+  const installed = installPopupManagerMock({ capture: cap, omitTemplate: true });
+  const { startRelay } = await import('../src/relay/shared-context');
+  stopRelay = startRelay(createScope());
+
+  const sender = new BroadcastChannel(RELAY_CHANNEL);
+  const replies: Array<Record<string, unknown>> = [];
+  sender.addEventListener('message', (e: MessageEvent) => {
+    replies.push(e.data as Record<string, unknown>);
+  });
+
+  sender.postMessage({
+    kind: 'attach-popup',
+    requestId: 85, popupId: 'cold-open-race',
+    width: 320, height: 240, html: '<p>mine</p>', hideOnBlur: false,
+  });
+  sender.postMessage({ kind: 'navigate', requestId: 86, url: 'https://x.test/barrier' });
+  expect(
+    await waitForReply(replies, (r) => r.kind === 'navigate-done' && r.requestId === 86),
+  ).toBeTruthy();
+
+  sender.postMessage({
+    kind: 'open-window',
+    requestId: 87, windowId: 'cold-open-race', title: 'Steal',
+    url: 'https://x.test/', width: 720, height: 600, minWidth: 320, minHeight: 240,
+    resizable: true, noTaskbarIcon: false, alwaysOnTop: false,
+    composited: true, centerOnMain: false,
+  });
+  const open = await waitForReply(replies, (r) => r.requestId === 87);
+  expect(open?.kind).toBe('window-open-error');
+  expect(String(open?.error)).toContain('id collides');
+
+  installed.map.set('contextmenu_1_uid0', installed.cmEntry);
+  expect(
+    await waitForReply(replies, (r) => r.kind === 'popup-attached' && r.requestId === 85),
+  ).toBeTruthy();
+  expect(cap.constructor.calls.length).toBe(1);
+  sender.close();
+});
+
+test('relay popup-destroy during cold-start wait cancels the pending attach', async () => {
+  // A destroy that arrives while the attach is waiting for the pool must
+  // cancel the reservation. Otherwise the attach wakes up later and creates
+  // a popup after the caller already asked for it to be gone.
+  const cap = newCapture();
+  const installed = installPopupManagerMock({ capture: cap, omitTemplate: true });
+  const { startRelay } = await import('../src/relay/shared-context');
+  stopRelay = startRelay(createScope());
+
+  const sender = new BroadcastChannel(RELAY_CHANNEL);
+  const replies: Array<Record<string, unknown>> = [];
+  sender.addEventListener('message', (e: MessageEvent) => {
+    replies.push(e.data as Record<string, unknown>);
+  });
+
+  sender.postMessage({
+    kind: 'attach-popup',
+    requestId: 88, popupId: 'cold-destroyed',
+    width: 320, height: 240, html: '<p>gone</p>', hideOnBlur: false,
+  });
+  sender.postMessage({ kind: 'navigate', requestId: 89, url: 'https://x.test/barrier' });
+  expect(
+    await waitForReply(replies, (r) => r.kind === 'navigate-done' && r.requestId === 89),
+  ).toBeTruthy();
+
+  sender.postMessage({ kind: 'popup-destroy', popupId: 'cold-destroyed' });
+  const err = await waitForReply(
+    replies,
+    (r) => r.kind === 'popup-attach-error' && r.requestId === 88,
+  );
+  expect(err).toBeTruthy();
+  expect(String(err?.error)).toContain('cancelled');
+
+  // Even after the pool appears, the cancelled attach must not construct.
+  installed.map.set('contextmenu_1_uid0', installed.cmEntry);
+  await new Promise((r) => setTimeout(r, 150));
+  expect(cap.constructor.calls.length).toBe(0);
+  expect(replies.find((r) => r.kind === 'popup-attached' && r.requestId === 88)).toBeUndefined();
+  sender.close();
+});
+
+test('relay cold-start wait timeout posts popup-attach-error', async () => {
+  // No template ever appears: the wait must respect its budget and surface
+  // an error to the caller instead of hanging to the 5s attach timeout.
+  process.env['SB_POPUP_TEMPLATE_WAIT_MS'] = '60';
+  try {
+    const cap = newCapture();
+    installPopupManagerMock({ capture: cap, omitTemplate: true });
+    const { startRelay } = await import('../src/relay/shared-context');
+    stopRelay = startRelay(createScope());
+
+    const sender = new BroadcastChannel(RELAY_CHANNEL);
+    const replies: Array<Record<string, unknown>> = [];
+    sender.addEventListener('message', (e: MessageEvent) => {
+      replies.push(e.data as Record<string, unknown>);
+    });
+    sender.postMessage({
+      kind: 'attach-popup',
+      requestId: 91, popupId: 'cold-timeout',
+      width: 320, height: 240, html: '<p>never</p>', hideOnBlur: false,
+    });
+
+    const err = await waitForReply(
+      replies,
+      (r) => r.kind === 'popup-attach-error' && r.requestId === 91,
+      1500,
+    );
+    expect(err).toBeTruthy();
+    expect(String(err?.error)).toContain('returned null');
+    expect(cap.constructor.calls.length).toBe(0);
+    sender.close();
+  } finally {
+    delete process.env['SB_POPUP_TEMPLATE_WAIT_MS'];
+  }
+});
+
+test('relay teardown during cold-start wait posts nothing', async () => {
+  // The async wait is the new place where teardown can race an attach. Once
+  // tornDown flips, the wait must stop and the handler must not post a reply
+  // or construct a popup into the closed relay.
+  const cap = newCapture();
+  installPopupManagerMock({ capture: cap, omitTemplate: true });
+  const { startRelay } = await import('../src/relay/shared-context');
+  const stop = startRelay(createScope());
+  stopRelay = stop;
+
+  const sender = new BroadcastChannel(RELAY_CHANNEL);
+  const replies: Array<Record<string, unknown>> = [];
+  sender.addEventListener('message', (e: MessageEvent) => {
+    replies.push(e.data as Record<string, unknown>);
+  });
+
+  sender.postMessage({
+    kind: 'attach-popup',
+    requestId: 92, popupId: 'cold-teardown',
+    width: 320, height: 240, html: '<p>gone</p>', hideOnBlur: false,
+  });
+  sender.postMessage({ kind: 'navigate', requestId: 93, url: 'https://x.test/barrier' });
+  expect(
+    await waitForReply(replies, (r) => r.kind === 'navigate-done' && r.requestId === 93),
+  ).toBeTruthy();
+
+  stop();
+  stopRelay = null;
+  await new Promise((r) => setTimeout(r, 250));
+
+  expect(cap.constructor.calls.length).toBe(0);
+  expect(replies.find((r) => r.requestId === 92)).toBeUndefined();
   sender.close();
 });
 

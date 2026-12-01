@@ -14,10 +14,16 @@ import type {
 } from './popup-types';
 import { composeWrapperHtml } from './window-wrapper';
 
-interface PopupTemplate {
+export interface PopupTemplate {
   Ctor: SteamPopupConstructor;
   baseParams: Pick<SteamPopupParams, 'html_class' | 'popup_class' | 'target_browser' | 'window_opener_id'>;
 }
+
+/** Steam's contextmenu popup pool (the chromeless template source) is
+ *  created a few seconds after the main shell. `api/ui.ts` gives up on an
+ *  attach at 5 s, so leave ~0.5 s for construction + the BC round-trip. */
+export const POPUP_TEMPLATE_WAIT_MS = 4500;
+const POPUP_TEMPLATE_POLL_MS = 100;
 
 function getPopupTemplate(): PopupTemplate | null {
   const pm = (window as unknown as { g_PopupManager?: { m_mapPopups?: Map<string, SteamPopupInstance> } }).g_PopupManager;
@@ -30,6 +36,47 @@ function getPopupTemplate(): PopupTemplate | null {
   }
   if (!cm?.m_rgParams || !cm.constructor) return null;
   return { Ctor: cm.constructor as unknown as SteamPopupConstructor, baseParams: cm.m_rgParams };
+}
+
+export interface WaitForPopupTemplateOptions {
+  /** Total poll budget. Defaults to POPUP_TEMPLATE_WAIT_MS. */
+  timeoutMs?: number;
+  /** Poll interval. Defaults to POPUP_TEMPLATE_POLL_MS. */
+  pollMs?: number;
+  /** Return true to stop waiting (e.g. relay teardown). */
+  isCancelled?: () => boolean;
+}
+
+/**
+ * Cold-start race guard: Steam can take several seconds after the main
+ * shell appears to create the contextmenu popup pool. If the framework
+ * injects plugins before that, getPopupTemplate() returns null and every
+ * attachPopup() in the session fails (the plugin never gets its popup).
+ *
+ * Poll until the pool appears. Returns null immediately only when
+ * g_PopupManager itself is absent (nothing will create it), or when
+ * `isCancelled` flips. A manager without `m_mapPopups` is still starting up,
+ * so keep polling — Steam can create the two in either order.
+ */
+export async function waitForPopupTemplate(
+  opts: WaitForPopupTemplateOptions = {},
+): Promise<PopupTemplate | null> {
+  const pm = (window as unknown as {
+    g_PopupManager?: { m_mapPopups?: Map<string, SteamPopupInstance> };
+  }).g_PopupManager;
+  if (!pm) return null;
+
+  const timeoutMs = opts.timeoutMs ?? POPUP_TEMPLATE_WAIT_MS;
+  const pollMs = opts.pollMs ?? POPUP_TEMPLATE_POLL_MS;
+  const deadline = Date.now() + timeoutMs;
+
+  for (;;) {
+    const tpl = getPopupTemplate();
+    if (tpl) return tpl;
+    if (opts.isCancelled?.()) return null;
+    if (Date.now() >= deadline) return null;
+    await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+  }
 }
 
 /** Read the main-shell window's screen-coords + dimensions from
@@ -64,12 +111,15 @@ interface CreateChromelessPopupArgs {
   width: number;
   height: number;
   flagOpts: AttachPopupFlagOpts;
+  /** Pre-resolved template from waitForPopupTemplate(); avoids a second
+   *  lookup after the async wait. */
+  template?: PopupTemplate;
 }
 
 export function createChromelessPopup(args: CreateChromelessPopupArgs):
   { popup: SteamPopupInstance; popupWin: SteamPopupWindow } | null {
 
-  const tpl = getPopupTemplate();
+  const tpl = args.template ?? getPopupTemplate();
   if (!tpl) return null;
   removeTrackedZombies(args.popupId);
 

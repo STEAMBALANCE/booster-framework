@@ -104,8 +104,19 @@ function validateUrlInternal(url: unknown, label: string): string | null {
 }
 
 function ensureSubscription(store: any): void {
-  if (mwbmSubscriptionUnreg) return;
+  if (!store || mwbmSubscriptionUnreg) return;
   mwbmSubscriptionUnreg = store.m_cbWebPageRequestsChanged.Register(() => onMWBMChange(store));
+}
+
+/** Attach the tabbed-browser store once Steam creates it. The relay may start
+ *  before MainWindowBrowserManager exposes `m_tabbedBrowserStore`; the BC
+ *  listener is installed immediately, but open/set-url stay unavailable until
+ *  this is called. Idempotent for the same store. */
+export function setExternalWindowMwbmStore(store: any): void {
+  if (!store || mwbmStore === store) return;
+  mwbmStore = store;
+  ensureSubscription(store);
+  if (bcChannel) broadcastState(store);
 }
 
 function onMWBMChange(store: any): void {
@@ -379,9 +390,12 @@ const CARVE_OUT_KINDS = new Set([
 
 export function setupExternalWindowRelay(deps: ExternalWindowRelayDeps): void {
   bcChannel = deps.bcChannel;
-  mwbmStore = deps.mwbmStore;
+  mwbmStore = deps.mwbmStore ?? null;
   bridge = deps.bridge;
   relaySecret = deps.relaySecret;
+  // The store may not exist yet on a cold start. Install the listener anyway
+  // so setExternalWindowMwbmStore() can activate it as soon as MWBM appears;
+  // open/set-url before that fail fast with 'MWBM not available'.
   ensureSubscription(mwbmStore);
 
   deps.bcChannel.addEventListener('message', (e: { data: unknown }) => {

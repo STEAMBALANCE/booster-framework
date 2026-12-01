@@ -250,3 +250,62 @@ test('createSteamWindow chain order: warmup → SetMinSize → ShowWindow → Mo
   ]);
   clearExtraPopupEntries();
 });
+
+// ── Cold-start template wait ──────────────────────────────────────────────
+// Steam creates its contextmenu popup pool a few seconds after the main
+// shell. The relay now polls for it so an early attachPopup doesn't fail
+// permanently (the beta cold-start regression).
+
+test('waitForPopupTemplate polls until the contextmenu pool appears', async () => {
+  setupTemplate();
+  const pm = (globalThis.window as any).g_PopupManager;
+  const entry = pm.m_mapPopups.get('contextmenu_1_uid0');
+  pm.m_mapPopups.delete('contextmenu_1_uid0');
+
+  const { waitForPopupTemplate } = await import('../src/relay/popup-factory');
+  const wait = waitForPopupTemplate({ timeoutMs: 1000, pollMs: 20 });
+  setTimeout(() => pm.m_mapPopups.set('contextmenu_1_uid0', entry), 60);
+  const tpl = await wait;
+  expect(tpl).not.toBeNull();
+});
+
+test('waitForPopupTemplate returns null immediately without g_PopupManager', async () => {
+  globalThis.window = new Window() as any;
+  const { waitForPopupTemplate } = await import('../src/relay/popup-factory');
+  const started = Date.now();
+  const tpl = await waitForPopupTemplate({ timeoutMs: 1000 });
+  expect(tpl).toBeNull();
+  // No manager means nothing will populate it — don't burn the full budget.
+  expect(Date.now() - started).toBeLessThan(500);
+});
+
+test('waitForPopupTemplate polls when g_PopupManager exists without m_mapPopups', async () => {
+  // Steam may create the manager before populating its map. Only a missing
+  // manager means nothing will ever appear; a missing map must keep polling.
+  setupTemplate();
+  const pm = (globalThis.window as any).g_PopupManager;
+  const map = pm.m_mapPopups;
+  delete pm.m_mapPopups;
+
+  const { waitForPopupTemplate } = await import('../src/relay/popup-factory');
+  const wait = waitForPopupTemplate({ timeoutMs: 1000, pollMs: 20 });
+  setTimeout(() => { pm.m_mapPopups = map; }, 60);
+  const tpl = await wait;
+  expect(tpl).not.toBeNull();
+});
+
+test('waitForPopupTemplate stops polling when isCancelled flips', async () => {
+  setupTemplate();
+  const pm = (globalThis.window as any).g_PopupManager;
+  pm.m_mapPopups.delete('contextmenu_1_uid0');
+
+  let cancelled = false;
+  setTimeout(() => { cancelled = true; }, 30);
+  const { waitForPopupTemplate } = await import('../src/relay/popup-factory');
+  const tpl = await waitForPopupTemplate({
+    timeoutMs: 5000,
+    pollMs: 10,
+    isCancelled: () => cancelled,
+  });
+  expect(tpl).toBeNull();
+});

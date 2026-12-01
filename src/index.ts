@@ -20,6 +20,7 @@ import { nativeWarn } from './native-warn';
 import { reportUserBinding } from './report-user-binding';
 import { prefetchSetupId } from './prefetch-setup-id';
 import { readAndConsumeSec } from './sec';
+import { resolveSharedContext } from './context-mode';
 import { collectRatePayload } from './rate-account';
 import { makeFriendsClient } from './friends/client';
 import { dispatchFriendsCall } from './friends/host';
@@ -51,12 +52,17 @@ declare global {
 }
 
 (function bootstrap() {
-  // Detection: SharedJSContext targets expose MainWindowBrowserManager.
-  // The main shell has the toolbar DOM but no MWBM.
-  // (See validation log §Spike-4 — global availability table.)
-  const isSharedContext =
+  // The injector's manifest contextKind is authoritative. The old probe
+  // relied solely on MWBM being present, but Steam can create the
+  // SharedJSContext page before MainWindowBrowserManager is defined — that
+  // misclassified the relay as a Main shell (no relay → attachPopup and
+  // cross-context bus calls timed out for the whole session). MWBM remains
+  // the fallback for legacy/direct injections without a manifest prefix.
+  const isSharedContext = resolveSharedContext(
+    readPluginsManifest()?.contextKind,
     typeof (window as unknown as { MainWindowBrowserManager?: unknown }).MainWindowBrowserManager !==
-    'undefined';
+      'undefined',
+  );
 
   // Fresh AbortController-backed scope for THIS injection. Relay (SharedJSContext)
   // and full framework (MainShell) both use it. The OLD scope (if any) lives on
