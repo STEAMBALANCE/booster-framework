@@ -203,6 +203,8 @@ export interface GetParentalStateRequest { kind: 'get-parental-state'; requestId
 export interface ParentalStateOk { kind: 'parental-state-ok'; requestId: number; state: import('../api/api-types').ParentalState | undefined; }
 export interface GetAvatarRequest { kind: 'get-avatar'; requestId: number; steamId: string; }
 export interface AvatarOk { kind: 'avatar-ok'; requestId: number; dataUrl: string | undefined; }
+export interface GetAvatarUrlRequest { kind: 'get-avatar-url'; requestId: number; steamId: string; }
+export interface AvatarUrlOk { kind: 'avatar-url-ok'; requestId: number; url: string | undefined; }
 export interface GetAccountCreatedRequest { kind: 'get-account-created'; requestId: number; steamId: string; }
 export interface AccountCreatedOk { kind: 'account-created-ok'; requestId: number; createdAt: number | undefined; }
 
@@ -310,6 +312,7 @@ export type MainToShared =
   | GetAccountLevelRequest
   | GetParentalStateRequest
   | GetAvatarRequest
+  | GetAvatarUrlRequest
   | GetAccountCreatedRequest;
 
 export type SharedToMain =
@@ -339,6 +342,7 @@ export type SharedToMain =
   | AccountLevelOk
   | ParentalStateOk
   | AvatarOk
+  | AvatarUrlOk
   | AccountCreatedOk;
 
 export type RelayMessage = MainToShared | SharedToMain;

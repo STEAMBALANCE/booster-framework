@@ -633,10 +633,14 @@ export interface SteamApi {
   /** Current user's avatar as a small JPEG data URI (downscaled ~128px),
    *  re-encoded relay-side from the local avatar cache. Returns null if
    *  unavailable. Never rejects. Gated under Capability.Steam. Intended for the
-   *  account-valuation payload / direct `<img>` display: the public avatar CDN
-   *  URL isn't derivable client-side (no reliable avatar hash) and the loopback
-   *  avatarcache path isn't reachable from a content browser. */
+   *  account-valuation payload / direct `<img>` display (the loopback
+   *  avatarcache path isn't reachable from a content browser). */
   getAvatarDataUrl(): Promise<string | null>;
+  /** Current user's avatar on Steam's public CDN (184px `…_full.jpg`),
+   *  built from the avatar hash in the client's friends store. Returns null
+   *  until that store has loaded, or if unavailable. Never rejects. Gated
+   *  under Capability.Steam. Animated avatars come as their static image. */
+  getAvatarUrl(): Promise<string | null>;
 }
 
 /** One product granted by a successful key activation. */

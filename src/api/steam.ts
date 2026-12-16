@@ -466,5 +466,12 @@ export function makeSteamApi(registry: Registry, bridge: Bridge, relaySecret?: s
       return callRelay('get-avatar', { steamId }, 'avatar-ok',
         (m) => (typeof m.dataUrl === 'string' ? m.dataUrl : null), null);
     },
+
+    async getAvatarUrl(): Promise<string | null> {
+      const steamId = await resolveCurrentSteamId();
+      if (!steamId) return null;
+      return callRelay('get-avatar-url', { steamId }, 'avatar-url-ok',
+        (m) => (typeof m.url === 'string' ? m.url : null), null);
+    },
   };
 }

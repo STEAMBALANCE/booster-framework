@@ -651,3 +651,23 @@ test('getAccountCreatedAt round-trips via the relay with the current steamId', a
   expect(forwarded).toBe('76561198094346560');
   fake.close();
 });
+
+test('getAvatarUrl round-trips via the relay with the current steamId', async () => {
+  const win = new Window();
+  // @ts-expect-error
+  globalThis.window = win;
+  const fake = new BroadcastChannel(RELAY_CHANNEL);
+  let forwarded: string | undefined;
+  fake.addEventListener('message', (ev: MessageEvent) => {
+    const m = ev.data as { kind?: string; requestId?: number; steamId?: string } | undefined;
+    if (m?.kind !== 'get-avatar-url') return;
+    forwarded = m.steamId;
+    fake.postMessage({ kind: 'avatar-url-ok', requestId: m.requestId, url: 'https://avatars.fastly.steamstatic.com/abc_full.jpg' });
+  });
+  const api = makeSteamApi(createRegistry(), fakeBridge);
+  fake.postMessage({ kind: 'user-snapshot', snapshot: { accountName: 'm', steamId: '76561198094346560' } });
+  await new Promise((r) => setTimeout(r, 5));
+  expect(await api.getAvatarUrl()).toBe('https://avatars.fastly.steamstatic.com/abc_full.jpg');
+  expect(forwarded).toBe('76561198094346560');
+  fake.close();
+});

@@ -139,6 +139,7 @@ export function createTestPluginContext(opts: TestPluginContextOptions = {}): {
     getAccountLevel: async () => undefined,
     getAccountCreatedAt: async () => undefined,
     getAvatarDataUrl: async () => null,
+    getAvatarUrl: async () => null,
   };
 
   const mockBus: BusApi = {

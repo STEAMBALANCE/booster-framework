@@ -22,6 +22,7 @@ interface SteamApi {
   getAccountCreatedAt(): Promise<number | undefined>;
   getParentalState(): Promise<ParentalState | undefined>;
   getAvatarDataUrl(): Promise<string | null>;
+  getAvatarUrl(): Promise<string | null>;
 }
 ```
 
@@ -739,14 +740,33 @@ if (avatar) img.src = avatar;
   (`steamloopback.host/avatarcache/<steamId64>.png`) and re-encoded to a small
   JPEG via a same-origin canvas (so the canvas isn't tainted). Typical output is
   ~5–10 KB vs the raw PNG's tens of KB.
-- **Why a data URI and not a URL:** the public avatar CDN URL isn't derivable
-  client-side (the client exposes no reliable avatar hash for the local user),
-  and the loopback `avatarcache` path isn't reachable from a content browser —
-  so the bytes are packed inline.
+- **Why a data URI:** the loopback `avatarcache` path isn't reachable from a
+  content browser, so the bytes are packed inline. For a plain URL see
+  [`getAvatarUrl`](#getavatarurl-promisestring--null).
 - Animated (APNG) avatars collapse to their first frame.
 - **Never rejects.** Returns `null` if the current `steamId` can't be resolved,
   the cache file is missing, or encoding fails.
 - Gated under `Capability.Steam`.
+
+---
+
+## `getAvatarUrl(): Promise<string | null>`
+
+Returns the current user's avatar on Steam's public CDN — the 184px
+`https://avatars.fastly.steamstatic.com/<hash>_full.jpg`. Swap `_full` for
+`_medium` (64px) or drop it (32px) for smaller sizes.
+
+```ts
+const url = await ctx.sb.steam.getAvatarUrl(); // "https://avatars.fastly.steamstatic.com/…_full.jpg" | null
+```
+
+- Built relay-side (SharedJSContext) from the avatar hash the client's friends
+  store keeps for the signed-in user; no network request is made.
+- Returns `null` until the friends store has loaded (shortly after sign-in),
+  if it belongs to another account, or the hash is malformed. An account with
+  no avatar set gets Steam's default avatar.
+- Animated avatars come as their static image.
+- **Never rejects.** Gated under `Capability.Steam`.
 
 ---
 

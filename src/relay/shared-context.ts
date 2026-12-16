@@ -44,7 +44,7 @@ import { handleGetInventory } from './inventory';
 import { handleGetAccountLevel } from './account-level';
 import { handleGetAccountCreated } from './account-created';
 import { handleGetParentalState } from './parental';
-import { handleGetAvatar } from './avatar';
+import { handleGetAvatar, handleGetAvatarUrl } from './avatar';
 import { installTabMemoryGuard, uninstallTabMemoryGuard } from './tab-memory-guard';
 
 /** Splits a `createPluginUi`-prefixed popupId (`<pluginId>__<userId>`) into
@@ -384,6 +384,9 @@ export function startRelay(scope: ScopeApi, sec?: SecContext): () => void {
         break;
       case 'get-avatar':
         void handleGetAvatar(msg, poster);
+        break;
+      case 'get-avatar-url':
+        handleGetAvatarUrl(msg, poster);
         break;
       case 'open-window':         winHandlers.handleOpenWindow(msg); break;
       case 'window-show':         winHandlers.handleShow(msg); break;

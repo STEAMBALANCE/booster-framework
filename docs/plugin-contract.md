@@ -237,10 +237,15 @@ Steam, unix-секунды. Добывается relay-side через CM
 `getAvatarDataUrl(): Promise<string | null>` — аватар текущего пользователя как
 маленький JPEG data-URI (даунскейл ~128px), перекодированный relay-side из
 локального кэша аватаров; готов к прямому показу в `<img>`. `null` при
-недоступности; никогда не throw. Публичный CDN-URL аватара клиент надёжно не
-отдаёт (нет avatar-хэша), а loopback-путь недоступен из content-браузера —
+недоступности; никогда не throw. Loopback-путь недоступен из content-браузера —
 поэтому картинка пакуется в data-URI. Подробнее —
 [`./steam-api.md`](./steam-api.md#getavatardataurl-promisestring--null).
+
+`getAvatarUrl(): Promise<string | null>` — публичный CDN-URL аватара текущего
+пользователя (`…_full.jpg`, 184px), собранный из avatar-хэша в FriendStore
+клиента. `null`, пока FriendStore не загружен, или при недоступности; никогда
+не throw. Подробнее —
+[`./steam-api.md`](./steam-api.md#getavatarurl-promisestring--null).
 
 `Capability.Ui` открывает `ctx.sb.ui`: `addHeaderButton`, `attachPopup`,
 `openWindow`, `openExternalWindow`, `addMenuItem` (пункт в верхней навигации
