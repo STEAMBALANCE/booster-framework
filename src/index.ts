@@ -25,6 +25,7 @@ import { collectRatePayload } from './rate-account';
 import { makeFriendsClient } from './friends/client';
 import { dispatchFriendsCall } from './friends/host';
 import { makeExternalPurchase } from './external-purchase';
+import { makeExternalTopup } from './external-topup';
 import type { SbApi } from './api/api-types';
 
 declare const __SB_FRAMEWORK_VERSION__: string;
@@ -281,6 +282,20 @@ declare global {
     const externalPurchase = makeExternalPurchase(api);
     Object.defineProperty(window, sec.keysPurchase, {
       value: (itemId: unknown, gameName?: unknown) => externalPurchase(itemId, gameName),
+      enumerable: false,
+      configurable: true,
+      writable: false,
+    });
+  }
+
+  // Register the per-launch secret top-up-open fn. The injector emits
+  // _sec.topupOpen so the native host.openTopup handler (steambalance.cc →
+  // window.SteamBooster.openTopup) can ask booster-checkout to open its
+  // top-up popup over sb.bus. Non-enumerable, same as keysPurchase.
+  if (sec.topupOpen) {
+    const externalTopup = makeExternalTopup(api);
+    Object.defineProperty(window, sec.topupOpen, {
+      value: (amount?: unknown) => externalTopup(amount),
       enumerable: false,
       configurable: true,
       writable: false,

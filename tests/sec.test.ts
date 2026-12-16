@@ -78,3 +78,14 @@ describe('readAndConsumeSec: friendsData', () => {
     expect(readAndConsumeSec().friendsData).toBeUndefined();
   });
 });
+
+describe('readAndConsumeSec: topupOpen', () => {
+  it('returns topupOpen when present in _sec', () => {
+    setManifest({ frameworkToken: 'tok', topupOpen: 'sb_topup001' });
+    expect(readAndConsumeSec().topupOpen).toBe('sb_topup001');
+  });
+  it('returns undefined topupOpen when absent or non-string', () => {
+    setManifest({ frameworkToken: 'tok', topupOpen: 42 });
+    expect(readAndConsumeSec().topupOpen).toBeUndefined();
+  });
+});

@@ -37,6 +37,11 @@ export interface SecContext {
    *  bootstrap registers `window[friendsData]` (non-enumerable) as the entry point
    *  for the native host.getFriends / host.getFriendData handlers. */
   friendsData?: string;
+  /** Per-launch secret name for the JS top-up-open global. When set, the
+   *  main-shell bootstrap registers `window[topupOpen]` (non-enumerable) as a
+   *  delegate that asks booster-checkout over sb.bus to open its top-up popup,
+   *  so the native host.openTopup handler can reach it. */
+  topupOpen?: string;
 }
 
 export function readAndConsumeSec(): SecContext {
@@ -70,6 +75,9 @@ export function readAndConsumeSec(): SecContext {
   const friendsData = typeof secObj['friendsData'] === 'string'
     ? secObj['friendsData']
     : undefined;
+  const topupOpen = typeof secObj['topupOpen'] === 'string'
+    ? secObj['topupOpen']
+    : undefined;
   delete obj['_sec'];
-  return { frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase, friendsData };
+  return { frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase, friendsData, topupOpen };
 }
