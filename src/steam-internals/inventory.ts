@@ -1,8 +1,9 @@
 import type { AppContext, InventoryItem, InventoryAppResult, InventoryResult } from '../api/api-types';
-import { resolveModuleByContent, pickExport } from './webpack-modules';
+import { resolveServiceStub } from './service-stub';
+import { resolveViteProtoBufMsgInit } from './vite-modules';
+import { ECON_INVENTORY_ROUTE, makeSyntheticEconStub } from './econ-inventory-codec';
 import { nativeWarn } from '../native-warn';
 
-const ECON_ROUTE = 'Econ.GetInventoryItemsWithDescriptions#1';
 export const DEFAULT_INVENTORY_APPS: AppContext[] = [
   { appid: 730, contextid: '2' }, { appid: 570, contextid: '2' }, { appid: 440, contextid: '2' },
   { appid: 252490, contextid: '2' }, { appid: 753, contextid: '6' },
@@ -17,8 +18,10 @@ const DEFAULT_MAX_PER_APP = 20000;
 // page modest; pagination via more_items/last_assetid handles larger inventories.
 const PAGE_SIZE = 2000;
 
+type InventoryStub = { GetInventoryItemsWithDescriptions: (transport: unknown, req: unknown) => Promise<any> };
+
 export interface InventoryDeps {
-  resolveStub: () => { GetInventoryItemsWithDescriptions: (transport: unknown, req: unknown) => Promise<any> } | undefined;
+  resolveStub: () => InventoryStub | undefined | Promise<InventoryStub | undefined>;
   getTransport: () => unknown | undefined;
 }
 
@@ -65,10 +68,10 @@ export async function fetchInventoryWithDeps(options: Options, deps: InventoryDe
   // Resolution itself can throw (webpack shape changes). Report it per-app
   // rather than letting the caller's catch flatten it to `perApp: []`, which
   // is indistinguishable from "no partitions requested".
-  let stub: ReturnType<InventoryDeps['resolveStub']>;
+  let stub: InventoryStub | undefined;
   let transport: unknown;
   try {
-    stub = deps.resolveStub();
+    stub = await deps.resolveStub();
     transport = deps.getTransport();
   } catch (e) {
     const error = `inventory machinery threw: ${String(e)}`;
@@ -138,9 +141,20 @@ export async function fetchInventoryWithDeps(options: Options, deps: InventoryDe
  *  message-builder machinery relied on a protobuf codegen (with `set_field`
  *  setters) that current Steam builds no longer ship — its `ReqMsg`/`Wrap`
  *  handles resolved to nothing, so every app fell into "machinery unavailable". */
+/** Steam's own stub when a build exposes it (webpack clients; Vite clients only
+ *  re-export it under mods like Millennium). The Vite client keeps the Econ
+ *  namespace module-private, so otherwise call the route through Steam's own
+ *  CProtoBufMsg with a hand-written codec (econ-inventory-codec.ts). */
+async function resolveEconStub(): Promise<InventoryStub | undefined> {
+  const real = await resolveServiceStub(ECON_INVENTORY_ROUTE, 'GetInventoryItemsWithDescriptions');
+  if (real) return real;
+  const init = await resolveViteProtoBufMsgInit();
+  return init ? (makeSyntheticEconStub(init) as unknown as InventoryStub) : undefined;
+}
+
 export async function fetchInventory(options: Options = {}): Promise<InventoryResult> {
   const deps: InventoryDeps = {
-    resolveStub: () => pickExport(resolveModuleByContent(ECON_ROUTE), (v) => !!v && typeof (v as any).GetInventoryItemsWithDescriptions === 'function') as any,
+    resolveStub: resolveEconStub,
     getTransport: () => {
       const cm = (window as any).g_FriendsUIApp?.CMInterface;
       try { return typeof cm?.GetServiceTransport === 'function' ? cm.GetServiceTransport() : undefined; } catch { return undefined; }

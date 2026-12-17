@@ -1,5 +1,5 @@
 // A friend's owned games via CM Player.GetOwnedGames (relay-side, client session only).
-import { resolveModuleByContent, pickExport } from '../steam-internals/webpack-modules';
+import { resolveServiceStub } from '../steam-internals/service-stub';
 import { getCmTransport, type CmResponse } from '../steam-internals/cm-transport';
 
 // Same Player service module/export as GetGameBadgeLevels / GetPlayerLinkDetails.
@@ -14,8 +14,10 @@ export interface FriendOwnedGame {
   playtimeTwoWeeksMinutes?: number;
 }
 
+type OwnedGamesStub = { GetOwnedGames(t: unknown, req: object): Promise<CmResponse> };
+
 export interface FriendOwnedGamesDeps {
-  resolveStub(): { GetOwnedGames(t: unknown, req: object): Promise<CmResponse> } | undefined;
+  resolveStub(): OwnedGamesStub | undefined | Promise<OwnedGamesStub | undefined>;
   getTransport(): unknown | undefined;
 }
 
@@ -38,7 +40,7 @@ export async function fetchFriendOwnedGamesWithDeps(
   steamId: string,
   deps: FriendOwnedGamesDeps,
 ): Promise<{ visible: boolean; games: FriendOwnedGame[] }> {
-  const stub = deps.resolveStub();
+  const stub = await deps.resolveStub();
   const transport = deps.getTransport();
   if (!stub || !transport) throw new Error('sb_steam_error: GetOwnedGames unavailable');
   let eresult: number | undefined;
@@ -56,9 +58,8 @@ export async function fetchFriendOwnedGamesWithDeps(
   return { visible: true, games: Array.isArray(raw) ? raw.flatMap(mapGame) : [] };
 }
 
-function resolveStub(): ReturnType<FriendOwnedGamesDeps['resolveStub']> {
-  const mod = resolveModuleByContent(OWNED_GAMES_ROUTE);
-  return pickExport(mod, (v) => !!v && typeof (v as any).GetOwnedGames === 'function') as any;
+function resolveStub(): Promise<OwnedGamesStub | undefined> {
+  return resolveServiceStub(OWNED_GAMES_ROUTE, 'GetOwnedGames');
 }
 
 /** Production entry. */

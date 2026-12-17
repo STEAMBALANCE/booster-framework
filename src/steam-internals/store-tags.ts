@@ -1,12 +1,14 @@
-import { resolveModuleByContent, pickExport } from './webpack-modules';
+import { resolveServiceStub } from './service-stub';
 import { getCmTransport, type CmResponse } from './cm-transport';
 import { bounded } from '../bounded';
 import { nativeWarn } from '../native-warn';
 
 const TAG_LIST_ROUTE = 'Store.GetTagList#1';
 
+type TagListStub = { GetTagList(t: unknown, req: { language: string }): Promise<CmResponse> };
+
 export interface TagListDeps {
-  resolveStub(): { GetTagList(t: unknown, req: { language: string }): Promise<CmResponse> } | undefined;
+  resolveStub(): TagListStub | undefined | Promise<TagListStub | undefined>;
   getTransport(): unknown | undefined;
 }
 
@@ -39,7 +41,7 @@ export function fetchTagNamesWithDeps(
 /** Never rejects. */
 async function loadTagNames(language: string, deps: TagListDeps): Promise<Map<number, string>> {
   try {
-    const stub = deps.resolveStub();
+    const stub = await deps.resolveStub();
     const transport = deps.getTransport();
     if (!stub || !transport) return new Map();
     const resp = await stub.GetTagList(transport, { language });
@@ -66,9 +68,8 @@ export function readClientLanguage(): string {
   return 'english';
 }
 
-function resolveStub(): ReturnType<TagListDeps['resolveStub']> {
-  const mod = resolveModuleByContent(TAG_LIST_ROUTE);
-  return pickExport(mod, (v) => !!v && typeof (v as any).GetTagList === 'function') as any;
+function resolveStub(): Promise<TagListStub | undefined> {
+  return resolveServiceStub(TAG_LIST_ROUTE, 'GetTagList');
 }
 
 /** Production entry. */

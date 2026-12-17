@@ -1,4 +1,4 @@
-import { resolveModuleByContent, pickExport } from './webpack-modules';
+import { resolveServiceStub } from './service-stub';
 import { getCmTransport } from './cm-transport';
 import { nativeWarn } from '../native-warn';
 
@@ -21,8 +21,7 @@ export async function fetchAccountLevelWithDeps(
 }
 
 async function cmLevel(): Promise<number | undefined> {
-  const mod = resolveModuleByContent(PLAYER_ROUTE);
-  const stub = pickExport(mod, (v) => !!v && typeof (v as any).GetGameBadgeLevels === 'function') as any;
+  const stub = await resolveServiceStub(PLAYER_ROUTE, 'GetGameBadgeLevels');
   const transport = getCmTransport();
   if (!stub || !transport) return undefined;
   try {

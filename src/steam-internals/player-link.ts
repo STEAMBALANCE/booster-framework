@@ -1,4 +1,4 @@
-import { resolveModuleByContent, pickExport } from './webpack-modules';
+import { resolveServiceStub } from './service-stub';
 import { getCmTransport, type CmResponse } from './cm-transport';
 
 const PLAYER_ROUTE = 'Player.GetPlayerLinkDetails#1';
@@ -6,8 +6,10 @@ const PLAYER_ROUTE = 'Player.GetPlayerLinkDetails#1';
 /** `createdAt` undefined = private profile **or** a Steam failure. */
 export interface PlayerLink { readonly createdAt?: number; readonly visibility?: number }
 
+type PlayerLinkStub = { GetPlayerLinkDetails(t: unknown, req: { steamids: string[] }): Promise<CmResponse> };
+
 export interface PlayerLinkDeps {
-  resolveStub(): { GetPlayerLinkDetails(t: unknown, req: { steamids: string[] }): Promise<CmResponse> } | undefined;
+  resolveStub(): PlayerLinkStub | undefined | Promise<PlayerLinkStub | undefined>;
   getTransport(): unknown | undefined;
 }
 
@@ -20,7 +22,7 @@ export async function fetchPlayerLinksWithDeps(
 ): Promise<Map<string, PlayerLink>> {
   const out = new Map<string, PlayerLink>();
   try {
-    const stub = deps.resolveStub();
+    const stub = await deps.resolveStub();
     const transport = deps.getTransport();
     if (!stub || !transport) return out;
     const resp = await stub.GetPlayerLinkDetails(transport, { steamids: steamIds });
@@ -41,9 +43,8 @@ export async function fetchPlayerLinksWithDeps(
   return out;
 }
 
-function resolveStub(): ReturnType<PlayerLinkDeps['resolveStub']> {
-  const mod = resolveModuleByContent(PLAYER_ROUTE);
-  return pickExport(mod, (v) => !!v && typeof (v as any).GetPlayerLinkDetails === 'function') as any;
+function resolveStub(): Promise<PlayerLinkStub | undefined> {
+  return resolveServiceStub(PLAYER_ROUTE, 'GetPlayerLinkDetails');
 }
 
 /** Production entry. */
