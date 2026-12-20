@@ -188,9 +188,11 @@ manifest даёт `[Ui]` — effective `{Ui}`, и `ctx.sb.configs === undefined`
 
 Доступны и сторонним (`approvedPlugins[]`), и внутренним
 (`requiredPlugins[]`) плагинам: `Ui`, `Steam`, `Configs`, `Bus`, `Pages`,
-`Keys`, `Net`. Никакого автоматически выдаваемого набора нет — capability
-действует, только если она перечислена в `grantedCapabilities`
-manifest-записи плагина.
+`Keys`, `Net`. `Trades` в этот список не входит: она разрешена только
+плагину `booster-checkout` (нативный op `trades_accept` отклоняет вызов
+от любого другого плагина, даже если capability выдана). Никакого
+автоматически выдаваемого набора нет — capability действует, только если
+она перечислена в `grantedCapabilities` manifest-записи плагина.
 
 `Capability.Steam` открывает весь `ctx.sb.steam`:
 `openUrl`, `getCurrentUser`, `getCurrentUserAsync`, `onUserChange`,
@@ -307,9 +309,7 @@ lowercase, ASCII, без схемы/порта/пути/userinfo/glob (см. `AL
 нужным хостом нативный `net_fetch` op отклонит запрос. Подробнее —
 [`./net-api.md`](./net-api.md).
 
-## Trades (`Capability.Trades`)
-
-Плагин с `'trades'` в `grantedCapabilities` получает `ctx.sb.trades.accept(tradeofferid, expected)`.
+`Capability.Trades` открывает `ctx.sb.trades.accept(tradeofferid, expected)` плагину с `'trades'` в `grantedCapabilities`.
 Нативный op `trades_accept` дополнительно ограничен плагином `booster-checkout`: вызов
 от любого другого плагина отклоняется. Результат —
 `{ status: 'accepted' | 'skipped' | 'failed', reason?, needs_confirmation? }`.
