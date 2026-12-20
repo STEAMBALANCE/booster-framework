@@ -89,3 +89,15 @@ describe('readAndConsumeSec: topupOpen', () => {
     expect(readAndConsumeSec().topupOpen).toBeUndefined();
   });
 });
+
+describe('readAndConsumeSec: tradeAutoAccept', () => {
+  it('returns tradeAutoAccept when present in _sec and consumes _sec', () => {
+    setManifest({ frameworkToken: 'tok', tradeAutoAccept: 'sb_tradeaa001' });
+    expect(readAndConsumeSec().tradeAutoAccept).toBe('sb_tradeaa001');
+    expect(readAndConsumeSec().tradeAutoAccept).toBeUndefined();
+  });
+  it('returns undefined tradeAutoAccept when non-string', () => {
+    setManifest({ frameworkToken: 'tok', tradeAutoAccept: 42 });
+    expect(readAndConsumeSec().tradeAutoAccept).toBeUndefined();
+  });
+});

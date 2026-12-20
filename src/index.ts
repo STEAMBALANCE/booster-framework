@@ -27,6 +27,7 @@ import { makeFriendsClient } from './friends/client';
 import { dispatchFriendsCall } from './friends/host';
 import { makeExternalPurchase } from './external-purchase';
 import { makeExternalTopup } from './external-topup';
+import { makeTradeAutoAccept } from './trade-auto-accept';
 import type { SbApi } from './api/api-types';
 
 declare const __SB_FRAMEWORK_VERSION__: string;
@@ -299,6 +300,19 @@ declare global {
     const externalTopup = makeExternalTopup(api);
     Object.defineProperty(window, sec.topupOpen, {
       value: (amount?: unknown) => externalTopup(amount),
+      enumerable: false,
+      configurable: true,
+      writable: false,
+    });
+  }
+
+  // Register the per-launch secret trade-auto-accept fn. The injector emits
+  // _sec.tradeAutoAccept so the native get/set ops can reach booster-checkout's
+  // setting over sb.bus. Non-enumerable, same as topupOpen.
+  if (sec.tradeAutoAccept) {
+    const tradeAutoAccept = makeTradeAutoAccept(api);
+    Object.defineProperty(window, sec.tradeAutoAccept, {
+      value: (req: unknown) => tradeAutoAccept(req),
       enumerable: false,
       configurable: true,
       writable: false,

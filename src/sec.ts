@@ -42,6 +42,10 @@ export interface SecContext {
    *  delegate that asks booster-checkout over sb.bus to open its top-up popup,
    *  so the native host.openTopup handler can reach it. */
   topupOpen?: string;
+  /** Per-launch secret name for the JS trade-auto-accept global. When set, the
+   *  main-shell bootstrap registers `window[tradeAutoAccept]` (non-enumerable) as a
+   *  delegate that forwards get/set of the setting to booster-checkout over sb.bus. */
+  tradeAutoAccept?: string;
 }
 
 export function readAndConsumeSec(): SecContext {
@@ -78,6 +82,9 @@ export function readAndConsumeSec(): SecContext {
   const topupOpen = typeof secObj['topupOpen'] === 'string'
     ? secObj['topupOpen']
     : undefined;
+  const tradeAutoAccept = typeof secObj['tradeAutoAccept'] === 'string'
+    ? secObj['tradeAutoAccept']
+    : undefined;
   delete obj['_sec'];
-  return { frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase, friendsData, topupOpen };
+  return { frameworkToken, resolverName, busDispatchName, relaySecret, keysActivate, rateAccountData, keysPurchase, friendsData, topupOpen, tradeAutoAccept };
 }
