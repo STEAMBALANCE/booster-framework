@@ -178,6 +178,7 @@ export const Capability = {
   Pages:    'pages',
   Keys:     'keys',
   Net:      'net',
+  Trades:   'trades',
 } as const;
 ```
 
@@ -305,6 +306,14 @@ lowercase, ASCII, без схемы/порта/пути/userinfo/glob (см. `AL
 в `booster-framework/src/testing/plugin-meta.ts`). Без `allowedHosts` с
 нужным хостом нативный `net_fetch` op отклонит запрос. Подробнее —
 [`./net-api.md`](./net-api.md).
+
+## Trades (`Capability.Trades`)
+
+Плагин с `'trades'` в `grantedCapabilities` получает `ctx.sb.trades.accept(tradeofferid, expected)`.
+Нативный op `trades_accept` дополнительно ограничен плагином `booster-checkout`: вызов
+от любого другого плагина отклоняется. Результат —
+`{ status: 'accepted' | 'skipped' | 'failed', reason?, needs_confirmation? }`.
+Подробнее — [`./capabilities.md`](./capabilities.md).
 
 ### `init: (ctx) => InitResult | Promise<InitResult>` (REQUIRED)
 

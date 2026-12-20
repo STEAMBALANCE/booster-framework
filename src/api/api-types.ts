@@ -723,6 +723,29 @@ export interface NetApi {
   fetch(url: string, init?: NetFetchInit): Promise<NetResponse>;
 }
 
+/** What the plugin expects the incoming offer to contain. The native op
+ *  refuses to accept unless the offer matches exactly. */
+export interface TradeExpected {
+  appid: number;
+  market_hash_name: string;
+  assetid: string;
+}
+
+export interface TradeAcceptResult {
+  status: 'accepted' | 'skipped' | 'failed';
+  /** skipped: not_found | not_active | our_offer | gives_items | item_count | item_mismatch;
+   *  failed: no_session | busy | network | http_<code> | steam_error | bad_response. */
+  reason?: string;
+  needs_confirmation?: boolean;
+}
+
+/** Auto-accept of a Steam trade offer, validated natively against `expected`.
+ *  Gated under Capability.Trades; the native op additionally allows only the
+ *  `booster-checkout` plugin. */
+export interface TradesApi {
+  accept(tradeofferid: string, expected: TradeExpected): Promise<TradeAcceptResult>;
+}
+
 export interface NetFetchInit {
   /** v1: GET or POST only. Default 'GET'. */
   method?: 'GET' | 'POST';
@@ -853,6 +876,7 @@ export const Capability = {
   Pages:    'pages',
   Keys:     'keys',
   Net:      'net',
+  Trades:   'trades',
 } as const;
 export type Capability = typeof Capability[keyof typeof Capability];
 
@@ -968,4 +992,6 @@ export interface SbApi {
   readonly keys: KeysApi;
   /** Native-proxied fetch to signed allowedHosts. Gated by Capability.Net. */
   readonly net: NetApi;
+  /** Native-validated Steam trade-offer accept. Gated by Capability.Trades. */
+  readonly trades: TradesApi;
 }

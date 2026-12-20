@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { validatePluginMeta } from '../src/testing/plugin-meta';
+import { validatePluginMeta, KNOWN_CAPS } from '../src/testing/plugin-meta';
 
 const BASE = {
   id: 'food', version: '0.1.0', apiVersion: 1,
@@ -81,5 +81,11 @@ test('rejects allowedHosts with port or path or uppercase', () => {
 });
 test('grantedCapabilities accepts "net"', () => {
   const r = validatePluginMeta({ ...NET_BASE, grantedCapabilities: ['net'] });
+  expect(r.ok).toBe(true);
+});
+
+test('grantedCapabilities accepts "trades" and KNOWN_CAPS contains it', () => {
+  expect(KNOWN_CAPS).toContain('trades');
+  const r = validatePluginMeta({ ...NET_BASE, grantedCapabilities: ['trades'] });
   expect(r.ok).toBe(true);
 });

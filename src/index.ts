@@ -10,6 +10,7 @@ import { makePagesApi } from './api/pages';
 import { makeBusApi } from './api/bus';
 import { makeKeysApi } from './api/keys';
 import { makeNetApi } from './api/net';
+import { makeTradesApi } from './api/trades';
 import { makeAppApi } from './api/app';
 import { maybeCaptureStoreCountry } from './steam-internals/capture-store-country';
 import { createPluginsApi } from './api/plugins';
@@ -171,6 +172,7 @@ declare global {
   const configs = makeConfigsApi(fwBridge);
   const keys = makeKeysApi(registry, sec.relaySecret);
   const net = makeNetApi(fwBridge);
+  const trades = makeTradesApi(fwBridge);
   const app = makeAppApi(fwBridge);
   // Invisible store-country capture. No-op unless this context is on
   // store.steampowered.com (only there is /account/ fetchable same-origin).
@@ -205,6 +207,7 @@ declare global {
     plugins,
     keys,
     net,
+    trades,
   };
   // Defense-in-depth: freeze the api object so no code in this bootstrap
   // or a plugin can add/remove/replace properties. The `lifecycleState`

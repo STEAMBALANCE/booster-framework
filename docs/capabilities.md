@@ -26,6 +26,7 @@ export const Capability = {
   Pages:    'pages',
   Keys:     'keys',
   Net:      'net',
+  Trades:   'trades',
 } as const;
 ```
 
@@ -38,6 +39,7 @@ export const Capability = {
 | `Pages`      | `ctx.sb.pages`      | URL-matched page router (`register({name, match, mount})`).      |
 | `Keys`       | `ctx.sb.keys`       | `activate(productKey)` — активирует продуктовый ключ Steam. Потребляет ключ при успехе; **не идемпотентно**. |
 | `Net`        | `ctx.sb.net`        | `fetch(url, init)` — нативно-проксируемый HTTPS к хостам из подписанного `allowedHosts` плагина. |
+| `Trades`     | `ctx.sb.trades`     | `accept(tradeofferid, expected)` — нативное принятие входящего трейд-оффера Steam после проверки содержимого. Только для `booster-checkout`. |
 
 ## Always-available (не требуют capability)
 
@@ -344,6 +346,28 @@ sb.plugins.register({
 
 Манифест-запись плагина ОБЯЗАНА содержать `allowedHosts` с этим хостом.
 См. [`./net-api.md`](./net-api.md).
+
+### `Trades`
+
+`Capability.Trades` открывает `sb.trades.accept(tradeofferid, expected)` —
+нативное принятие входящего трейд-оффера Steam. Нативный op `trades_accept`
+сам проверяет оффер: он должен быть активным, входящим, без запроса предметов
+у пользователя и ровно с одним предметом, совпадающим с `expected`
+(`appid`, `market_hash_name`, `assetid`). Cookie и токены Steam в JS не
+возвращаются. Op разрешён только плагину `booster-checkout`; остальные
+получают отказ (promise reject) даже при выданной capability.
+
+Результат — `{ status: 'accepted' | 'skipped' | 'failed', reason?, needs_confirmation? }`.
+Причины `skipped`: `not_found`, `not_active`, `our_offer`, `gives_items`,
+`item_count`, `item_mismatch`; `failed`: `no_session`, `busy`, `network`,
+`http_<code>`, `steam_error`, `bad_response`.
+
+```ts
+const r = await ctx.sb.trades.accept('1234567890', {
+  appid: 730, market_hash_name: 'AK-47 | Redline (Field-Tested)', assetid: '111',
+});
+if (r.status === 'accepted' && r.needs_confirmation) { /* нужно подтверждение в мобильном Steam Guard */ }
+```
 
 ## Diagnostics
 

@@ -19,6 +19,7 @@ function makeMockSb(): SbApi {
     plugins:  { _real_plugins: true } as never,
     keys:     { _real_keys: true } as never,
     net:      { _real_net: true } as never,
+    trades:   { _real_trades: true } as never,
   };
 }
 
@@ -50,11 +51,11 @@ test('all capabilities granted = full sb', () => {
   // H7 fix: explicit array (do NOT use Object.values(Capability) — TS narrowing trap)
   const granted = new Set<Capability>([
     Capability.Ui, Capability.Steam, Capability.Configs,
-    Capability.Bus, Capability.Pages, Capability.Keys, Capability.Net,
+    Capability.Bus, Capability.Pages, Capability.Keys, Capability.Net, Capability.Trades,
   ]);
   const gated = buildGatedSb(real, granted);
 
-  for (const key of ['ui', 'steam', 'configs', 'bus', 'pages', 'keys', 'net'] as const) {
+  for (const key of ['ui', 'steam', 'configs', 'bus', 'pages', 'keys', 'net', 'trades'] as const) {
     expect(gated[key]).toEqual(real[key]);
   }
 });
@@ -75,4 +76,13 @@ test('net present when Capability.Net granted', () => {
 test('net absent when Capability.Net not granted', () => {
   const realSb = { net: {} } as any;
   expect(buildGatedSb(realSb, new Set([Capability.Ui])).net as unknown).toBeUndefined();
+});
+
+test('trades present when Capability.Trades granted', () => {
+  const realSb = { trades: { accept: async () => ({}) } } as any;
+  expect(buildGatedSb(realSb, new Set([Capability.Trades])).trades).toBe(realSb.trades);
+});
+test('trades absent when Capability.Trades not granted', () => {
+  const realSb = { trades: {} } as any;
+  expect(buildGatedSb(realSb, new Set([Capability.Net])).trades as unknown).toBeUndefined();
 });

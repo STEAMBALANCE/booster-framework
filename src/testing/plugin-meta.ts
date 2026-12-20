@@ -5,8 +5,8 @@
 // KNOWN_CAPS/KNOWN_KINDS are exported so the manifest emitter and the
 // approve-plugin CLI share a single source-of-truth.
 export type Capability =
-  | 'ui' | 'steam' | 'configs' | 'bus' | 'pages' | 'keys' | 'net';
-export const KNOWN_CAPS: readonly Capability[] = ['ui', 'steam', 'configs', 'bus', 'pages', 'keys', 'net'];
+  | 'ui' | 'steam' | 'configs' | 'bus' | 'pages' | 'keys' | 'net' | 'trades';
+export const KNOWN_CAPS: readonly Capability[] = ['ui', 'steam', 'configs', 'bus', 'pages', 'keys', 'net', 'trades'];
 
 // Mirror booster-framework/src/api/api-types.ts::ContextKind (4 values incl.
 // 'shared' for SharedJSContext relay) and the native injector's

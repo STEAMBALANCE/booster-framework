@@ -1,0 +1,25 @@
+import { test, expect } from 'bun:test';
+import { makeTradesApi } from '../src/api/trades';
+import type { Bridge } from '../src/bridge';
+
+function fakeBridge(reply: unknown, capture?: (op: string, args: any) => void): Bridge {
+  return {
+    call: async (op: string, args?: any) => { capture?.(op, args); return reply as any; },
+    notify: () => {},
+  };
+}
+
+test('accept sends trades_accept with exact args and returns the result as-is', async () => {
+  let seenOp = ''; let seenArgs: any = null;
+  const reply = { status: 'accepted', needs_confirmation: true };
+  const trades = makeTradesApi(fakeBridge(reply, (op, args) => { seenOp = op; seenArgs = args; }));
+  const r = await trades.accept('777', { appid: 730, market_hash_name: 'X', assetid: '1' });
+  expect(seenOp).toBe('trades_accept');
+  expect(seenArgs).toEqual({ tradeofferid: '777', expected: { appid: 730, market_hash_name: 'X', assetid: '1' } });
+  expect(r).toBe(reply as any);
+});
+
+test('accept propagates bridge rejection', async () => {
+  const b: Bridge = { call: async () => { throw new Error('trades_accept: denied'); }, notify: () => {} };
+  await expect(makeTradesApi(b).accept('1', { appid: 1, market_hash_name: 'a', assetid: '' })).rejects.toThrow('denied');
+});

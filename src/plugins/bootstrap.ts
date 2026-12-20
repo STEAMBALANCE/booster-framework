@@ -24,6 +24,7 @@ import { createPluginConfigs } from './configs';
 import { createPluginBus } from './bus';
 import { createPluginUi } from './ui';
 import { makeNetApi } from '../api/net';
+import { makeTradesApi } from '../api/trades';
 import { createPluginLog } from './log';
 import type { PluginRegistry } from './registry';
 
@@ -263,6 +264,7 @@ export async function drainPluginsOnReady(args: DrainPluginsArgs): Promise<Plugi
         : (undefined as never),
       configs: pluginConfigs,
       net: granted.has(Capability.Net) ? makeNetApi(tb) : (undefined as never),
+      trades: granted.has(Capability.Trades) ? makeTradesApi(tb) : (undefined as never),
     };
 
     return {
