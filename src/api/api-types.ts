@@ -744,6 +744,9 @@ export interface TradeAcceptResult {
  *  `booster-checkout` plugin. */
 export interface TradesApi {
   accept(tradeofferid: string, expected: TradeExpected): Promise<TradeAcceptResult>;
+  /** Native toast about the auto-accept outcome. The native op composes the
+   *  text and validates args (rejects `trades_notify: bad-args|forbidden|rate_limited`). */
+  notify(kind: 'accepted' | 'needs_confirmation' | 'not_accepted', item: string): Promise<void>;
 }
 
 export interface NetFetchInit {

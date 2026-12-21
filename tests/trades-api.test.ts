@@ -23,3 +23,17 @@ test('accept propagates bridge rejection', async () => {
   const b: Bridge = { call: async () => { throw new Error('trades_accept: denied'); }, notify: () => {} };
   await expect(makeTradesApi(b).accept('1', { appid: 1, market_hash_name: 'a', assetid: '' })).rejects.toThrow('denied');
 });
+
+test('notify sends trades_notify with exact args and resolves undefined', async () => {
+  let seenOp = ''; let seenArgs: any = null;
+  const trades = makeTradesApi(fakeBridge({ shown: true }, (op, args) => { seenOp = op; seenArgs = args; }));
+  const r = await trades.notify('accepted', 'Tormented Staff');
+  expect(seenOp).toBe('trades_notify');
+  expect(seenArgs).toEqual({ kind: 'accepted', item: 'Tormented Staff' });
+  expect(r).toBeUndefined();
+});
+
+test('notify propagates bridge rejection', async () => {
+  const b: Bridge = { call: async () => { throw new Error('trades_notify: rate_limited'); }, notify: () => {} };
+  await expect(makeTradesApi(b).notify('not_accepted', 'X')).rejects.toThrow('rate_limited');
+});

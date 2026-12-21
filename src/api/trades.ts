@@ -10,5 +10,8 @@ export function makeTradesApi(bridge: Bridge): TradesApi {
     accept(tradeofferid: string, expected: TradeExpected): Promise<TradeAcceptResult> {
       return bridge.call<TradeAcceptResult>('trades_accept', { tradeofferid, expected });
     },
+    async notify(kind, item): Promise<void> {
+      await bridge.call('trades_notify', { kind, item });
+    },
   };
 }

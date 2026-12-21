@@ -313,6 +313,8 @@ lowercase, ASCII, без схемы/порта/пути/userinfo/glob (см. `AL
 Нативный op `trades_accept` дополнительно ограничен плагином `booster-checkout`: вызов
 от любого другого плагина отклоняется. Результат —
 `{ status: 'accepted' | 'skipped' | 'failed', reason?, needs_confirmation? }`.
+Рядом — `ctx.sb.trades.notify(kind, item)` (`kind`: `'accepted' | 'needs_confirmation' | 'not_accepted'`):
+нативный тост о результате авто-принятия, резолвится `undefined`.
 Подробнее — [`./capabilities.md`](./capabilities.md).
 
 ### `init: (ctx) => InitResult | Promise<InitResult>` (REQUIRED)

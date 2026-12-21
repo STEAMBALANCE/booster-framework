@@ -39,7 +39,7 @@ export const Capability = {
 | `Pages`      | `ctx.sb.pages`      | URL-matched page router (`register({name, match, mount})`).      |
 | `Keys`       | `ctx.sb.keys`       | `activate(productKey)` — активирует продуктовый ключ Steam. Потребляет ключ при успехе; **не идемпотентно**. |
 | `Net`        | `ctx.sb.net`        | `fetch(url, init)` — нативно-проксируемый HTTPS к хостам из подписанного `allowedHosts` плагина. |
-| `Trades`     | `ctx.sb.trades`     | `accept(tradeofferid, expected)` — нативное принятие входящего трейд-оффера Steam после проверки содержимого. Только для `booster-checkout`. |
+| `Trades`     | `ctx.sb.trades`     | `accept(tradeofferid, expected)` — нативное принятие входящего трейд-оффера Steam после проверки содержимого. `notify(kind, item)` — нативный тост о результате. Только для `booster-checkout`. |
 
 ## Always-available (не требуют capability)
 
@@ -367,6 +367,16 @@ const r = await ctx.sb.trades.accept('1234567890', {
   appid: 730, market_hash_name: 'AK-47 | Redline (Field-Tested)', assetid: '111',
 });
 if (r.status === 'accepted' && r.needs_confirmation) { /* нужно подтверждение в мобильном Steam Guard */ }
+```
+
+`sb.trades.notify(kind, item)` показывает нативный тост о результате
+авто-принятия: `kind` — `'accepted' | 'needs_confirmation' | 'not_accepted'`,
+`item` — название предмета. Текст формирует нативный op, он же валидирует
+аргументы; promise резолвится `undefined`, отказ (`trades_notify:
+bad-args | forbidden | rate_limited`) приходит reject'ом.
+
+```ts
+await ctx.sb.trades.notify('accepted', 'Tormented Staff');
 ```
 
 ## Diagnostics
