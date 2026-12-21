@@ -731,6 +731,15 @@ export interface TradeExpected {
   assetid: string;
 }
 
+/** Outcome of `trades.find`: the single active incoming offer whose only
+ *  received item matches `expected` (assetid and market_hash_name). */
+export type TradeFindResult =
+  | { status: 'found'; tradeofferid: string }
+  | { status: 'none' }
+  | { status: 'ambiguous' }
+  /** reason: no_session | busy | network | http_<code> | bad_response. */
+  | { status: 'failed'; reason: string };
+
 export interface TradeAcceptResult {
   status: 'accepted' | 'skipped' | 'failed';
   /** skipped: not_found | not_active | our_offer | gives_items | item_count | item_mismatch;
@@ -744,6 +753,9 @@ export interface TradeAcceptResult {
  *  `booster-checkout` plugin. */
 export interface TradesApi {
   accept(tradeofferid: string, expected: TradeExpected): Promise<TradeAcceptResult>;
+  /** Finds the active incoming offer carrying exactly the expected item
+   *  (native `trades_find`; only `booster-checkout`). Never returns session data. */
+  find(expected: { appid: number; market_hash_name: string; assetid: string }): Promise<TradeFindResult>;
   /** Native toast about the auto-accept outcome. The native op composes the
    *  text and validates args (rejects `trades_notify: bad-args|forbidden|rate_limited`). */
   notify(kind: 'accepted' | 'needs_confirmation' | 'not_accepted', item: string): Promise<void>;

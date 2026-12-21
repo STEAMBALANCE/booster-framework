@@ -37,3 +37,19 @@ test('notify propagates bridge rejection', async () => {
   const b: Bridge = { call: async () => { throw new Error('trades_notify: rate_limited'); }, notify: () => {} };
   await expect(makeTradesApi(b).notify('not_accepted', 'X')).rejects.toThrow('rate_limited');
 });
+
+test('find sends trades_find with exact expected and returns the bridge result as is', async () => {
+  let seenOp = ''; let seenArgs: any = null;
+  const result = { status: 'found', tradeofferid: '8123456789' };
+  const trades = makeTradesApi(fakeBridge(result, (op, args) => { seenOp = op; seenArgs = args; }));
+  const expected = { appid: 570, market_hash_name: 'Tormented Staff', assetid: '37503086969' };
+  const r = await trades.find(expected);
+  expect(seenOp).toBe('trades_find');
+  expect(seenArgs).toEqual({ expected });
+  expect(r).toBe(result);
+});
+
+test('find propagates bridge rejection', async () => {
+  const b: Bridge = { call: async () => { throw new Error('trades_find: forbidden'); }, notify: () => {} };
+  await expect(makeTradesApi(b).find({ appid: 570, market_hash_name: 'a', assetid: '1' })).rejects.toThrow('forbidden');
+});

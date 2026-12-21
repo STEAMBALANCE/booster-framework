@@ -39,7 +39,7 @@ export const Capability = {
 | `Pages`      | `ctx.sb.pages`      | URL-matched page router (`register({name, match, mount})`).      |
 | `Keys`       | `ctx.sb.keys`       | `activate(productKey)` — активирует продуктовый ключ Steam. Потребляет ключ при успехе; **не идемпотентно**. |
 | `Net`        | `ctx.sb.net`        | `fetch(url, init)` — нативно-проксируемый HTTPS к хостам из подписанного `allowedHosts` плагина. |
-| `Trades`     | `ctx.sb.trades`     | `accept(tradeofferid, expected)` — нативное принятие входящего трейд-оффера Steam после проверки содержимого. `notify(kind, item)` — нативный тост о результате. Только для `booster-checkout`. |
+| `Trades`     | `ctx.sb.trades`     | `accept(tradeofferid, expected)` — нативное принятие входящего трейд-оффера Steam после проверки содержимого. `find(expected)` — поиск входящего оффера с нужным предметом. `notify(kind, item)` — нативный тост о результате. Только для `booster-checkout`. |
 
 ## Always-available (не требуют capability)
 
@@ -367,6 +367,20 @@ const r = await ctx.sb.trades.accept('1234567890', {
   appid: 730, market_hash_name: 'AK-47 | Redline (Field-Tested)', assetid: '111',
 });
 if (r.status === 'accepted' && r.needs_confirmation) { /* нужно подтверждение в мобильном Steam Guard */ }
+```
+
+`sb.trades.find({ appid, market_hash_name, assetid })` ищет среди активных
+входящих офферов единственный, у которого единственный получаемый предмет
+совпадает и по `assetid`, и по `market_hash_name`. Нативный op `trades_find`
+закреплён за плагином `booster-checkout` (как `trades_accept`), другим
+плагинам отказывает. Результат — `{ status: 'found', tradeofferid } |
+{ status: 'none' } | { status: 'ambiguous' } | { status: 'failed', reason }`
+(`reason`: `no_session | busy | network | http_<code> | bad_response`);
+данные сессии в JS не попадают.
+
+```ts
+const f = await ctx.sb.trades.find({ appid: 570, market_hash_name: 'Tormented Staff', assetid: '37503086969' });
+if (f.status === 'found') { /* f.tradeofferid */ }
 ```
 
 `sb.trades.notify(kind, item)` показывает нативный тост о результате
