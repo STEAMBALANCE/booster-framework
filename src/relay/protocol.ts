@@ -315,6 +315,12 @@ export type MainToShared =
   | GetAvatarUrlRequest
   | GetAccountCreatedRequest;
 
+/** Pushed when the Steam trade-offer notification count rises. */
+export interface TradeOffersIncreasedEvent {
+  kind: 'trade-offers-increased';
+  count: number;
+}
+
 export type SharedToMain =
   | AttachPopupResponse
   | PopupMessageEvent
@@ -323,6 +329,7 @@ export type SharedToMain =
   | NavigateResponse
   | AddMenuItemResponse
   | UserSnapshotEvent
+  | TradeOffersIncreasedEvent
   | GetUserAccountSettingsOk
   | GetUserCountryOk
   | GetUserLanguageOk

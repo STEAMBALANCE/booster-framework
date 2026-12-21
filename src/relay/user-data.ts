@@ -1,5 +1,6 @@
 import type { ScopeApi } from '../api/scope';
 import type { RelayPoster } from './channel';
+import type { TradeOffersIncreasedEvent } from './protocol';
 import { nativeWarn } from '../native-warn';
 import { readPersonaNameSync } from '../steam-internals/app-globals';
 
@@ -175,7 +176,8 @@ export function installUserChangeListener(scope: ScopeApi, bc: RelayPoster): voi
       const tc = (next.NotificationCounts as Record<string, unknown> | undefined)?.['trade_offers'];
       if (typeof tc === 'number' && Number.isInteger(tc) && tc >= 0) {
         if (prevTradeOffers !== null && tc > prevTradeOffers) {
-          bc.postMessage({ kind: 'trade-offers-increased', count: tc });
+          const ev: TradeOffersIncreasedEvent = { kind: 'trade-offers-increased', count: tc };
+          bc.postMessage(ev);
         }
         prevTradeOffers = tc;
       }
