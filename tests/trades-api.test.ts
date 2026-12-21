@@ -53,3 +53,68 @@ test('find propagates bridge rejection', async () => {
   const b: Bridge = { call: async () => { throw new Error('trades_find: forbidden'); }, notify: () => {} };
   await expect(makeTradesApi(b).find({ appid: 570, market_hash_name: 'a', assetid: '1' })).rejects.toThrow('forbidden');
 });
+
+// ---- onIncomingOffer ------------------------------------------------------
+import { createRegistry } from '../src/registry';
+import { createRelayChannel } from '../src/relay/channel';
+
+const tick = () => new Promise((r) => setTimeout(r, 10));
+const dummy: Bridge = { call: async () => ({}) as any, notify: () => {} };
+
+test('onIncomingOffer fires on tagged trade-offers-increased, ignores untagged/other kinds', async () => {
+  const reg = createRegistry();
+  const trades = makeTradesApi(dummy, reg, 's3cret');
+  let n = 0;
+  trades.onIncomingOffer(() => { n++; });
+  const good = createRelayChannel('s3cret');
+  const bad = createRelayChannel(undefined);
+  bad.post({ kind: 'trade-offers-increased', count: 1 });
+  good.post({ kind: 'user-snapshot', snapshot: {} });
+  await tick();
+  expect(n).toBe(0);
+  good.post({ kind: 'trade-offers-increased', count: 1 });
+  await tick();
+  expect(n).toBe(1);
+  good.close(); bad.close(); reg.rollbackAll();
+});
+
+test('onIncomingOffer unsubscribe stops delivery', async () => {
+  const reg = createRegistry();
+  const trades = makeTradesApi(dummy, reg, 's');
+  let n = 0;
+  const off = trades.onIncomingOffer(() => { n++; });
+  const ch = createRelayChannel('s');
+  ch.post({ kind: 'trade-offers-increased', count: 1 });
+  await tick();
+  off();
+  ch.post({ kind: 'trade-offers-increased', count: 2 });
+  await tick();
+  expect(n).toBe(1);
+  ch.close(); reg.rollbackAll();
+});
+
+test('a throwing subscriber does not block the next one', async () => {
+  const reg = createRegistry();
+  const trades = makeTradesApi(dummy, reg, 's');
+  let n = 0;
+  trades.onIncomingOffer(() => { throw new Error('boom'); });
+  trades.onIncomingOffer(() => { n++; });
+  const ch = createRelayChannel('s');
+  ch.post({ kind: 'trade-offers-increased', count: 1 });
+  await tick();
+  expect(n).toBe(1);
+  ch.close(); reg.rollbackAll();
+});
+
+test('registry rollback clears subscriptions', async () => {
+  const reg = createRegistry();
+  const trades = makeTradesApi(dummy, reg, 's');
+  let n = 0;
+  trades.onIncomingOffer(() => { n++; });
+  reg.rollbackAll();
+  const ch = createRelayChannel('s');
+  ch.post({ kind: 'trade-offers-increased', count: 1 });
+  await tick();
+  expect(n).toBe(0);
+  ch.close();
+});

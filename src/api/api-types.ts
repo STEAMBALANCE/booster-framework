@@ -752,6 +752,10 @@ export interface TradeAcceptResult {
  *  Gated under Capability.Trades; the native op additionally allows only the
  *  `booster-checkout` plugin. */
 export interface TradesApi {
+  /** Fires when Steam's incoming trade-offer counter (`trade_offers`) grows for
+   *  the current account (no event on first read, decrease or account switch).
+   *  Returns an unsubscribe function; subscriptions are dropped on framework rollback. */
+  onIncomingOffer(cb: () => void): () => void;
   accept(tradeofferid: string, expected: TradeExpected): Promise<TradeAcceptResult>;
   /** Finds the active incoming offer carrying exactly the expected item
    *  (native `trades_find`; only `booster-checkout`). Never returns session data. */

@@ -375,3 +375,66 @@ test('handleGetUserLanguage cache hit on second call', async () => {
   expect(fakeSettings.GetCurrentLanguage).toHaveBeenCalledTimes(1);
   bc.close(); scope._abort();
 });
+
+// ---- trade-offers-increased ----------------------------------------------
+async function tradeRun(steps: Array<Partial<FakeUserChange> & { tc?: unknown; noCounts?: boolean }>) {
+  const { callbacks } = setupWindowWithSteamClient({ personaName: 'Matrix' });
+  const scope = createScope();
+  const bc = new BroadcastChannel(RELAY_CHANNEL);
+  const receiver = new BroadcastChannel(RELAY_CHANNEL);
+  const received: any[] = [];
+  receiver.addEventListener('message', (ev) => received.push(ev.data));
+  const mod = await loadModule();
+  mod.installUserChangeListener(scope, bc);
+  for (const s of steps) {
+    const { tc, noCounts, ...rest } = s;
+    const info: any = {
+      strAccountName: 'matrix', strSteamID: '76561198000000000',
+      strAccountBalance: '1', bIsLimited: false, bIsOfflineMode: false, ...rest,
+    };
+    if (!noCounts) info.NotificationCounts = { comments: 2, trade_offers: tc };
+    callbacks[0]!(info);
+  }
+  await new Promise((r) => setTimeout(r, 10));
+  receiver.close(); bc.close(); scope._abort();
+  return received;
+}
+const events = (r: any[]) => r.filter((m) => m.kind === 'trade-offers-increased');
+
+test('trade_offers 0 -> 1 emits trade-offers-increased count 1', async () => {
+  const r = await tradeRun([{ tc: 0 }, { tc: 1 }]);
+  expect(events(r)).toEqual([{ kind: 'trade-offers-increased', count: 1 }]);
+});
+
+test('trade_offers unchanged while balance changes -> snapshot only, no event', async () => {
+  const r = await tradeRun([{ tc: 1 }, { tc: 1, strAccountBalance: '2' }]);
+  expect(events(r)).toHaveLength(0);
+  expect(r.filter((m) => m.kind === 'user-snapshot')).toHaveLength(2);
+});
+
+test('trade_offers decrease -> no event', async () => {
+  expect(events(await tradeRun([{ tc: 2 }, { tc: 1 }]))).toHaveLength(0);
+});
+
+test('first callback with trade_offers 3 -> no event', async () => {
+  expect(events(await tradeRun([{ tc: 3 }]))).toHaveLength(0);
+});
+
+test('account switch resets baseline: 0 -> 5 silent, then 5 -> 6 emits', async () => {
+  const r = await tradeRun([
+    { tc: 0 }, { tc: 5, strAccountName: 'other' }, { tc: 6, strAccountName: 'other' },
+  ]);
+  expect(events(r)).toEqual([{ kind: 'trade-offers-increased', count: 6 }]);
+});
+
+test('missing NotificationCounts / non-numeric trade_offers -> no event, no crash', async () => {
+  const r = await tradeRun([
+    { noCounts: true }, { tc: 'x' }, { tc: undefined }, { tc: -1 }, { tc: 1.5 }, { tc: NaN },
+  ]);
+  expect(events(r)).toHaveLength(0);
+});
+
+test('invalid value does not poison baseline', async () => {
+  const r = await tradeRun([{ tc: 1 }, { tc: 'x' }, { tc: 2 }]);
+  expect(events(r)).toEqual([{ kind: 'trade-offers-increased', count: 2 }]);
+});

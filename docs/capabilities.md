@@ -393,6 +393,16 @@ bad-args | forbidden | rate_limited`) приходит reject'ом.
 await ctx.sb.trades.notify('accepted', 'Tormented Staff');
 ```
 
+`sb.trades.onIncomingOffer(cb)` вызывает `cb()`, когда счётчик входящих
+трейд-офферов Steam (`NotificationCounts.trade_offers`) вырос для текущего
+аккаунта. Первое значение, уменьшение и смена аккаунта события не дают.
+Возвращает функцию отписки; подписки снимаются при откате фреймворка.
+Исключение в одном колбэке не мешает остальным.
+
+```ts
+const off = ctx.sb.trades.onIncomingOffer(() => void pollNow());
+```
+
 ## Diagnostics
 
 Capability-skipping тих по дизайну (нет warn-лога) — это намеренно: после

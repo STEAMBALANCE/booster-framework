@@ -173,7 +173,7 @@ declare global {
   const configs = makeConfigsApi(fwBridge);
   const keys = makeKeysApi(registry, sec.relaySecret);
   const net = makeNetApi(fwBridge);
-  const trades = makeTradesApi(fwBridge);
+  const trades = makeTradesApi(fwBridge, registry, sec.relaySecret);
   const app = makeAppApi(fwBridge);
   // Invisible store-country capture. No-op unless this context is on
   // store.steampowered.com (only there is /account/ fetchable same-origin).

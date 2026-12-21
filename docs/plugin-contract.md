@@ -316,7 +316,8 @@ lowercase, ASCII, без схемы/порта/пути/userinfo/glob (см. `AL
 Рядом — `ctx.sb.trades.find({ appid, market_hash_name, assetid })` (нативный op `trades_find`, тоже только
 `booster-checkout`): возвращает `{ status: 'found', tradeofferid } | { status: 'none' } | { status: 'ambiguous' } |
 { status: 'failed', reason }`. И `ctx.sb.trades.notify(kind, item)` (`kind`: `'accepted' | 'needs_confirmation' | 'not_accepted'`):
-нативный тост о результате авто-принятия, резолвится `undefined`.
+нативный тост о результате авто-принятия, резолвится `undefined`. И `ctx.sb.trades.onIncomingOffer(cb)`:
+событие роста счётчика входящих офферов Steam, возвращает функцию отписки.
 Подробнее — [`./capabilities.md`](./capabilities.md).
 
 ### `init: (ctx) => InitResult | Promise<InitResult>` (REQUIRED)

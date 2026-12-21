@@ -32,6 +32,8 @@ export const RELEVANT_FIELDS: Array<keyof UserChangeSnapshot> = [
 let latestUserChange: UserChangeSnapshot | null = null;
 let prevSnapshot: UserChangeSnapshot | null = null;
 let prevPersonaName: string | undefined = undefined;
+/** Last valid NotificationCounts.trade_offers of the current account; null = no baseline. */
+let prevTradeOffers: number | null = null;
 let listenerActive = false;
 
 // ---------------------------------------------------------------------------
@@ -114,6 +116,7 @@ export function __resetForTests(): void {
   latestUserChange = null;
   prevSnapshot = null;
   prevPersonaName = undefined;
+  prevTradeOffers = null;
   listenerActive = false;
   cachedEmail = MISS;
   cachedEmailValidated = MISS;
@@ -151,6 +154,7 @@ export function installUserChangeListener(scope: ScopeApi, bc: RelayPoster): voi
       // clear discards the previous account's enriched data.
       if (prevSnapshot?.strAccountName !== next.strAccountName) {
         clearLazyCaches();
+        prevTradeOffers = null; // new account => new baseline, no event
       }
 
       // Set latestUserChange AFTER cache clear so in-flight handlers that read
@@ -167,6 +171,14 @@ export function installUserChangeListener(scope: ScopeApi, bc: RelayPoster): voi
       }
       prevSnapshot = next;
       prevPersonaName = nextPersona;
+
+      const tc = (next.NotificationCounts as Record<string, unknown> | undefined)?.['trade_offers'];
+      if (typeof tc === 'number' && Number.isInteger(tc) && tc >= 0) {
+        if (prevTradeOffers !== null && tc > prevTradeOffers) {
+          bc.postMessage({ kind: 'trade-offers-increased', count: tc });
+        }
+        prevTradeOffers = tc;
+      }
     });
   } catch (e) {
     nativeWarn('installUserChangeListener: register threw', { error: String(e) });
@@ -183,6 +195,7 @@ export function installUserChangeListener(scope: ScopeApi, bc: RelayPoster): voi
     latestUserChange = null;
     prevSnapshot = null;
     prevPersonaName = undefined;
+    prevTradeOffers = null;
     clearLazyCaches();
     // Inflight Steam calls cannot be cancelled — but null'ing the refs
     // means a re-injection's listener won't share the aborted scope's pending fetch.
