@@ -1,6 +1,8 @@
 import { test, expect } from 'bun:test';
 import { makeTradesApi } from '../src/api/trades';
 import type { Bridge } from '../src/bridge';
+import { createRegistry } from '../src/registry';
+import { createRelayChannel } from '../src/relay/channel';
 
 function fakeBridge(reply: unknown, capture?: (op: string, args: any) => void): Bridge {
   return {
@@ -55,9 +57,6 @@ test('find propagates bridge rejection', async () => {
 });
 
 // ---- onIncomingOffer ------------------------------------------------------
-import { createRegistry } from '../src/registry';
-import { createRelayChannel } from '../src/relay/channel';
-
 const tick = () => new Promise((r) => setTimeout(r, 10));
 const dummy: Bridge = { call: async () => ({}) as any, notify: () => {} };
 

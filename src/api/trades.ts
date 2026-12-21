@@ -1,5 +1,6 @@
 import type { Bridge } from '../bridge';
 import type { Registry } from '../registry';
+import { nativeWarn } from '../native-warn';
 import { createRelayChannel, type RelayChannel } from '../relay/channel';
 import type { TradeAcceptResult, TradeExpected, TradeFindResult, TradesApi } from './api-types';
 
@@ -34,7 +35,10 @@ export function makeTradesApi(bridge: Bridge, registry?: Registry, relaySecret?:
       const msg = data as Record<string, unknown> | null;
       if (!msg || typeof msg !== 'object' || msg['kind'] !== 'trade-offers-increased') return;
       for (const cb of [...listeners]) {
-        try { cb(); } catch { /* one subscriber must not block the next */ }
+        try { cb(); } catch (e) {
+          // one subscriber must not block the next
+          nativeWarn('trades.onIncomingOffer: subscriber threw', { error: String(e) });
+        }
       }
     });
   }

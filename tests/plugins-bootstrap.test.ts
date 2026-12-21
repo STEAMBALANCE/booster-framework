@@ -459,3 +459,62 @@ test('readPluginsManifest returns undefined on malformed shape', () => {
   expect(readPluginsManifest()).toBeUndefined();
   delete (globalThis as { __SB_PLUGINS_MANIFEST__?: unknown }).__SB_PLUGINS_MANIFEST__;
 });
+
+// ── trades.onIncomingOffer through bootstrap ────────────────────────────
+import { makeTradesApi } from '../src/api/trades';
+import { createRegistry } from '../src/registry';
+import { createRelayChannel } from '../src/relay/channel';
+
+async function runTradesPlugin(caps: Capability[]) {
+  const rootReg = createRegistry();
+  sb = { ...makeFakeSb(parentCtrl), trades: makeTradesApi(bridge, rootReg, 'sec') } as SbApi;
+  let ctxRef: any;
+  const bundle = makeBundle({ id: 'booster-checkout', capabilities: caps, init: (ctx) => { ctxRef = ctx; } });
+  registry.add(bundle);
+  await drainPluginsOnReady({
+    registry, realSb: sb, bridge, currentUrl: 'https://example.com/',
+    log: { warn: () => {}, info: () => {} },
+    manifest: {
+      injectorVersion: 'test', contextKind: ContextKind.Main, userDisabledPlugins: [],
+      plugins: [{ id: 'booster-checkout', version: '1.0.0', apiVersion: 1,
+        contextKinds: [ContextKind.Main], grantedCapabilities: caps, required: true }],
+    },
+  });
+  return { ctx: ctxRef, rootReg };
+}
+const wait = () => new Promise((r) => setTimeout(r, 15));
+
+test('Trades plugin receives trade-offers-increased; plugin abort unsubscribes; post-abort subscribe is a no-op', async () => {
+  const { ctx, rootReg } = await runTradesPlugin([Capability.Trades]);
+  const relay = createRelayChannel('sec');
+  let n = 0;
+  ctx.sb.trades.onIncomingOffer(() => { n++; });
+  relay.post({ kind: 'trade-offers-increased', count: 1 });
+  await wait();
+  expect(n).toBe(1);
+
+  const off = ctx.sb.trades.onIncomingOffer(() => { n += 100; });
+  off(); off(); // double unsubscribe harmless
+  relay.post({ kind: 'trade-offers-increased', count: 2 });
+  await wait();
+  expect(n).toBe(2);
+
+  ctx.scope._abort();
+  relay.post({ kind: 'trade-offers-increased', count: 3 });
+  await wait();
+  expect(n).toBe(2);
+
+  let late = 0;
+  const noop = ctx.sb.trades.onIncomingOffer(() => { late++; });
+  relay.post({ kind: 'trade-offers-increased', count: 4 });
+  await wait();
+  expect(late).toBe(0);
+  expect(() => noop()).not.toThrow();
+  relay.close(); rootReg.rollbackAll();
+});
+
+test('plugin without Capability.Trades has no trades', async () => {
+  const { ctx, rootReg } = await runTradesPlugin([Capability.Ui]);
+  expect(ctx.sb.trades).toBeUndefined();
+  rootReg.rollbackAll();
+});

@@ -265,14 +265,19 @@ export async function drainPluginsOnReady(args: DrainPluginsArgs): Promise<Plugi
       configs: pluginConfigs,
       net: granted.has(Capability.Net) ? makeNetApi(tb) : (undefined as never),
       trades: granted.has(Capability.Trades) ? {
-            ...makeTradesApi(tb),
-            // Event subscription is framework-level (relay channel + rollback live there).
-            onIncomingOffer: (cb: () => void) => {
-              const off = realSb.trades?.onIncomingOffer?.(cb) ?? (() => {});
-              pluginScope.signal.addEventListener('abort', off, { once: true });
-              return off;
-            },
-          } : (undefined as never),
+        ...makeTradesApi(tb),
+        // Event subscription is framework-level (relay channel + rollback live there).
+        onIncomingOffer: (cb: () => void) => {
+          if (pluginScope.signal.aborted) return () => {};
+          const off = realSb.trades?.onIncomingOffer?.(cb) ?? (() => {});
+          const onAbort = () => off();
+          pluginScope.signal.addEventListener('abort', onAbort, { once: true });
+          return () => {
+            pluginScope.signal.removeEventListener('abort', onAbort);
+            off();
+          };
+        },
+      } : (undefined as never),
     };
 
     return {
