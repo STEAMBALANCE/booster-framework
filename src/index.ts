@@ -16,6 +16,7 @@ import { maybeCaptureStoreCountry } from './steam-internals/capture-store-countr
 import { createPluginsApi } from './api/plugins';
 import { PluginRegistry } from './plugins/registry';
 import { drainPluginsOnReady, readPluginsManifest } from './plugins/bootstrap';
+import { runPluginCleanups, type PluginInitOutcome } from './plugins/lifecycle';
 import { startRelay } from './relay/shared-context';
 import { nativeWarn } from './native-warn';
 import { reportUserBinding } from './report-user-binding';
@@ -44,8 +45,8 @@ declare global {
     sb?: SbRegistrationFacade;
     // Internal re-injection handle. Set by THIS bootstrap; read by the NEXT
     // bootstrap's rollback block. Not part of the plugin-visible API.
-    // _pluginOutcomes: dev diagnostic set by drainPluginsOnReady; accessible
-    // as globalThis.__sb_internal._pluginOutcomes after the drain completes.
+    // _pluginOutcomes: dev diagnostic filled by drainPluginsOnReady; accessible
+    // as globalThis.__sb_internal._pluginOutcomes.
     __sb_internal?: { rollbackAll: () => void; teardown: () => void; _pluginOutcomes?: unknown[] };
     // __sb_relay_started and __sb_relay_teardown are declared on the Window
     // interface in framework/src/relay/shared-context.ts. We rely on the
@@ -164,7 +165,9 @@ declare global {
   const fwBridge = sec.frameworkToken
     ? createTokenBridge(bridge, sec.frameworkToken, 'booster-framework')
     : bridge;
-  const lifecycle = makeLifecycleApi(registry, scope);
+  // Filled by the drain below; rollbackAll runs the cleanups in it.
+  const pluginOutcomes: PluginInitOutcome[] = [];
+  const lifecycle = makeLifecycleApi(registry, scope, () => runPluginCleanups(pluginOutcomes));
   const context = makeContextApi(scope, contextKind);
   const pages = makePagesApi(scope, context);
   const bus = makeBusApi(scope, fwBridge, sec.busDispatchName);
@@ -228,13 +231,12 @@ declare global {
   // __sb_internal carries the re-injection handles. The next bootstrap reads
   // this instead of window.sb.lifecycle so that rollbackAll remains reachable
   // even though window.sb no longer exposes lifecycle.
-  // _pluginOutcomes getter: exposes the drain result for dev diagnostics
-  // (globalThis.__sb_internal._pluginOutcomes) once drainPluginsOnReady sets
-  // it on api. Returns undefined until the drain completes.
+  // _pluginOutcomes: the drain result for dev diagnostics, filled plugin by
+  // plugin while they start.
   window.__sb_internal = {
     rollbackAll: () => api.lifecycle.rollbackAll(),
     teardown: () => {},
-    get _pluginOutcomes() { return (api as unknown as { _pluginOutcomes?: unknown[] })._pluginOutcomes; },
+    _pluginOutcomes: pluginOutcomes,
   };
 
   // Register the per-launch secret keys-activate fn. The injector emits
@@ -361,6 +363,7 @@ declare global {
         realSb: api,
         bridge,
         currentUrl: location.href,
+        outcomes: pluginOutcomes,
       });
     } catch (e) {
       nativeWarn('drainPluginsOnReady threw', { error: String(e) });

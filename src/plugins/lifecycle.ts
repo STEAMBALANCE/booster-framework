@@ -12,7 +12,6 @@ export interface PluginInitOutcome {
 }
 
 const INIT_TIMEOUT_MS = 30_000;
-const CLEANUP_TIMEOUT_MS = 5_000;
 
 /**
  * Run all plugins' init in registration order. Catches per-plugin errors;
@@ -23,13 +22,19 @@ const CLEANUP_TIMEOUT_MS = 5_000;
  * unhandledRejection if it eventually throws after timeout. Cleanup-fn
  * returned post-timeout is dropped (plugin's DOM mutations are still
  * collected by framework registry and rolled back on rollbackAll).
+ *
+ * `results` is filled as plugins start, so a rollback can clean up the ones
+ * already running. Once `signal` (the injection's scope) is aborted no further
+ * plugin starts, and one that was starting is cleaned up when it is ready.
  */
 export async function runPluginInits(
   plugins: readonly PluginManifest[],
   makeContext: (plugin: PluginManifest) => PluginContext,
+  results: PluginInitOutcome[] = [],
+  signal?: AbortSignal,
 ): Promise<PluginInitOutcome[]> {
-  const results: PluginInitOutcome[] = [];
   for (const plugin of plugins) {
+    if (signal?.aborted) break;
     const ctx = makeContext(plugin);
     try {
       const initPromise = Promise.resolve(plugin.init(ctx));
@@ -43,6 +48,7 @@ export async function runPluginInits(
       ]);
       const cleanup = (typeof initResult === 'function') ? initResult : undefined;
       results.push({ pluginId: plugin.id, ok: true, cleanup });
+      if (signal?.aborted) runPluginCleanups(results);
     } catch (e) {
       results.push({ pluginId: plugin.id, ok: false, error: String(e) });
     }
@@ -51,23 +57,19 @@ export async function runPluginInits(
 }
 
 /**
- * Run all cleanup-fns in REVERSE order (LIFO). Per-cleanup 5s timeout.
- * Errors caught and ignored (logged at callsite).
+ * Run all cleanup-fns in REVERSE order (LIFO), each at most once. All of them
+ * are called in this very task and not awaited: the next injection starts right
+ * after the rollback, and a cleanup running later would remove its DOM.
  */
-export async function runPluginCleanups(
-  results: readonly PluginInitOutcome[],
-): Promise<void> {
+export function runPluginCleanups(results: readonly PluginInitOutcome[]): void {
   for (let i = results.length - 1; i >= 0; i--) {
-    const r = results[i];
-    if (!r.cleanup) continue;
+    const { cleanup } = results[i];
+    if (!cleanup) continue;
+    results[i].cleanup = undefined;
     try {
-      await Promise.race([
-        Promise.resolve(r.cleanup()),
-        new Promise<void>((resolve) => setTimeout(() => resolve(), CLEANUP_TIMEOUT_MS)),
-      ]);
+      void Promise.resolve(cleanup()).catch(() => { /* swallow */ });
     } catch {
-      // Errors in cleanup are logged at the higher level; here we just
-      // ensure one bad cleanup doesn't block others.
+      // One bad cleanup must not block the others.
     }
   }
 }

@@ -36,13 +36,6 @@ export interface PluginsManifestPrefix {
   plugins: ManifestPluginEntry[];
 }
 
-/**
- * Where outcomes of `runPluginInits` are stashed on the live SbApi so a
- * later `lifecycle.rollbackAll()` can call `runPluginCleanups`.
- */
-export interface SbApiWithOutcomes extends SbApi {
-  _pluginOutcomes?: PluginInitOutcome[];
-}
 
 /** Sink for diagnostics that come out of the drain (skips, validation
  *  failures). Tests inject a recording sink; production uses console. */
@@ -66,6 +59,8 @@ export interface DrainPluginsArgs {
   currentUrl: string;
   /** Optional diagnostics sink (default: console). */
   log?: DrainLog;
+  /** Filled as plugins start; the caller's rollback runs their cleanups. */
+  outcomes?: PluginInitOutcome[];
 }
 
 /**
@@ -150,7 +145,7 @@ export function filterEligiblePlugins(args: {
 
 /**
  * Drain the registry: filter, build PluginContext per plugin (cap-gated sb,
- * scope, configs, bus, ui, log), run inits, stash outcomes.
+ * scope, configs, bus, ui, log), run inits, fill `outcomes`.
  *
  * Idempotent against missing manifest: logs a diagnostic and resolves with
  * an empty outcomes array. The manifest prefix is normally provided by the
@@ -194,8 +189,7 @@ export async function drainPluginsOnReady(args: DrainPluginsArgs): Promise<Plugi
 
   if (!manifest) {
     log.warn('__SB_PLUGINS_MANIFEST__ missing — plugins disabled this session');
-    (realSb as SbApiWithOutcomes)._pluginOutcomes = [];
-    return [];
+    return args.outcomes ?? [];
   }
 
   // Wait for the bundles named in the manifest (filtered to ones expected
@@ -291,9 +285,8 @@ export async function drainPluginsOnReady(args: DrainPluginsArgs): Promise<Plugi
       log: createPluginLog(authoritativeId, (op, pid, args2) => tb.notify(op, pid, args2 as object)),
       signal: pluginScope.signal,
     };
-  });
+  }, args.outcomes, realSb.scope.signal);
 
-  (realSb as SbApiWithOutcomes)._pluginOutcomes = outcomes;
   return outcomes;
 }
 

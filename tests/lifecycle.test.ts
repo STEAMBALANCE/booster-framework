@@ -60,6 +60,20 @@ test('rollbackAll runs registry undos even if scope._abort throws', () => {
   expect(undoCalls).toBe(1);
 });
 
+test('rollbackAll runs the plugin cleanups first, and goes on when they throw', () => {
+  const scope = createScope();
+  const registry = createRegistry();
+  const seen: string[] = [];
+  registry.push({ description: 'x', undo: () => { seen.push('undo'); } });
+  const lifecycle = makeLifecycleApi(registry, scope, () => {
+    seen.push(scope.signal.aborted ? 'cleanup after abort' : 'cleanup');
+    throw new Error('boom');
+  });
+  lifecycle.rollbackAll();
+  expect(seen).toEqual(['cleanup', 'undo']);
+  expect(scope.signal.aborted).toBe(true);
+});
+
 test('rollbackAll is idempotent under already-aborted scope', () => {
   // Defensive: graceful exit (C++ Rollback) eval'ту __sb_relay_teardown
   // *and* sb.lifecycle.rollbackAll. The teardown path may have already

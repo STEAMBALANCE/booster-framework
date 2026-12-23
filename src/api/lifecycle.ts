@@ -3,7 +3,12 @@ import type { Registry } from '../registry';
 import type { ScopeApi } from './scope';
 import { nativeWarn } from '../native-warn';
 
-export function makeLifecycleApi(registry: Registry, scope: ScopeApi): LifecycleApi {
+export function makeLifecycleApi(
+  registry: Registry,
+  scope: ScopeApi,
+  /** Runs the plugins' own cleanup functions (synchronously). */
+  cleanupPlugins: () => void = () => {},
+): LifecycleApi {
   let readyResolve!: () => void;
   let resolved = false;
   const readyPromise = new Promise<void>((r) => { readyResolve = r; });
@@ -11,7 +16,10 @@ export function makeLifecycleApi(registry: Registry, scope: ScopeApi): Lifecycle
   return {
     ready(): Promise<void> { return readyPromise; },
     rollbackAll(): void {
-      // Abort the scope FIRST. Browser-native cleanup of listeners,
+      // Plugins first, while their scope is still alive: only their cleanup
+      // stops what the scope does not track (a plain setInterval).
+      try { cleanupPlugins(); } catch { /* swallow — best-effort too */ }
+      // Then the scope, BEFORE the registry. Browser-native cleanup of listeners,
       // fetch, observers, plus our own setTimeout/setInterval shims, all
       // fire synchronously inside abort(). Registry's DOM undos run after
       // — that ordering is load-bearing because a still-live click handler

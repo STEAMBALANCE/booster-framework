@@ -497,7 +497,7 @@ export const pluginMeta: PluginMeta = {
 [8] init(ctx) → InitResult           // ≤30s timeout; isolated try/catch
 [9] outcomes stashed на _pluginOutcomes
 [10] ... live session ...
-[11] rollbackAll                       // runPluginCleanups (LIFO, ≤5s per cleanup) + scope._abort
+[11] rollbackAll                       // runPluginCleanups (LIFO, синхронно, промисы не ждём) + scope._abort
 ```
 
 Hot-reload (dev only) сводится к `rollbackAll` + повторный bundle eval

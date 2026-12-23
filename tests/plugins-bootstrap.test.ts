@@ -5,7 +5,7 @@
 //   - skips user-disabled (unless `required`)
 //   - assembles a PluginContext with the per-plugin wrappers (bus topic
 //     prefix, ui id prefix, configs envelope) and runs init
-//   - stashes outcomes on realSb._pluginOutcomes for later rollback
+//   - fills the caller's outcomes array for a later rollback
 //
 // We don't exercise the real bridge/IPC layer — `fakeBridge` records call
 // args; the per-plugin sb modules' own unit tests cover those wrappers
@@ -17,8 +17,8 @@ import {
   filterEligiblePlugins,
   readPluginsManifest,
   type PluginsManifestPrefix,
-  type SbApiWithOutcomes,
 } from '../src/plugins/bootstrap';
+import type { PluginInitOutcome } from '../src/plugins/lifecycle';
 import { PluginRegistry } from '../src/plugins/registry';
 import {
   Capability,
@@ -152,7 +152,7 @@ test('drainPluginsOnReady with absent manifest stashes empty outcomes and warns'
     log: { warn: (m) => warnings.push(m), info: () => {} },
   });
   expect(outcomes).toEqual([]);
-  expect((sb as SbApiWithOutcomes)._pluginOutcomes).toEqual([]);
+
   expect(warnings.some((w) => w.includes('__SB_PLUGINS_MANIFEST__ missing'))).toBe(true);
 });
 
@@ -388,7 +388,7 @@ test('drainPluginsOnReady wraps bus with topic-prefix enforcement', async () => 
   expect(busPublishThrew).toBe(true);
 });
 
-test('drainPluginsOnReady stashes outcomes on realSb._pluginOutcomes', async () => {
+test('drainPluginsOnReady fills the given outcomes, also with a frozen sb (as in index.ts)', async () => {
   const bundle = makeBundle({ init: () => () => { /* cleanup */ } });
   registry.add(bundle);
   const manifest: PluginsManifestPrefix = {
@@ -399,15 +399,14 @@ test('drainPluginsOnReady stashes outcomes on realSb._pluginOutcomes', async () 
       grantedCapabilities: [Capability.Ui],
     }],
   };
+  const stashed: PluginInitOutcome[] = [];
   await drainPluginsOnReady({
-    registry, manifest, realSb: sb, bridge,
-    currentUrl: 'https://example.com/',
+    registry, manifest, realSb: Object.freeze(sb), bridge,
+    currentUrl: 'https://example.com/', outcomes: stashed,
   });
-  const stashed = (sb as SbApiWithOutcomes)._pluginOutcomes;
-  expect(stashed).toBeDefined();
   expect(stashed).toHaveLength(1);
-  expect(stashed?.[0].ok).toBe(true);
-  expect(typeof stashed?.[0].cleanup).toBe('function');
+  expect(stashed[0].ok).toBe(true);
+  expect(typeof stashed[0].cleanup).toBe('function');
 });
 
 test('drainPluginsOnReady continues after one plugin init throws', async () => {
