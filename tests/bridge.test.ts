@@ -5,7 +5,7 @@ import { test, expect } from 'bun:test';
 // @ts-expect-error
 globalThis.window = globalThis;
 
-import { createBridge } from '../src/bridge';
+import { createBridge, createTokenBridge } from '../src/bridge';
 
 test('bridge sends payload via __sb_native and resolves on __sb_resolve', async () => {
   let lastSent: any = null;
@@ -34,6 +34,25 @@ test('bridge rejects on response.ok=false', async () => {
   // @ts-expect-error
   window.__sb_resolve(id, { ok: false, error: 'nope' });
   await expect(p).rejects.toThrow('nope');
+});
+
+test('a call may wait longer than the default', async () => {
+  const delays: number[] = [];
+  const real = globalThis.setTimeout;
+  // @ts-expect-error test stub
+  globalThis.setTimeout = (fn: () => void, ms: number) => { delays.push(ms); return real(() => {}, 0); };
+  try {
+    const sent: string[] = [];
+    const bridge = createBridge({ send: (j) => sent.push(j) });
+    const p = createTokenBridge(bridge, 'tok', 'booster-x').call('slow', {}, { timeoutMs: 25_000 });
+    // @ts-expect-error
+    window.__sb_resolve(JSON.parse(sent[0]).requestId, { ok: true, result: 1 });
+    await p;
+    expect(delays).toEqual([25_000]);
+    expect(JSON.parse(sent[0])).not.toHaveProperty('timeoutMs');
+  } finally {
+    globalThis.setTimeout = real;
+  }
 });
 
 test('bridge rejects if __sb_native not installed', async () => {

@@ -21,6 +21,13 @@ test('accept sends trades_accept with exact args and returns the result as-is', 
   expect(r).toBe(reply as any);
 });
 
+test('accept waits longer than the native worst case (5 s cookies + 8 s + 8 s)', async () => {
+  let opts: { timeoutMs?: number } | undefined;
+  const b = { call: async (_op: string, _args: unknown, o?: typeof opts) => { opts = o; return {}; }, notify: () => {} } as unknown as Bridge;
+  await makeTradesApi(b).accept('1', { appid: 1, market_hash_name: 'a', assetid: '' });
+  expect(opts!.timeoutMs!).toBeGreaterThan(21_000);
+});
+
 test('accept propagates bridge rejection', async () => {
   const b: Bridge = { call: async () => { throw new Error('trades_accept: denied'); }, notify: () => {} };
   await expect(makeTradesApi(b).accept('1', { appid: 1, market_hash_name: 'a', assetid: '' })).rejects.toThrow('denied');

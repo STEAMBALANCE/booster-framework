@@ -358,8 +358,8 @@ sb.plugins.register({
 получают отказ (promise reject) даже при выданной capability.
 
 Результат — `{ status: 'accepted' | 'skipped' | 'failed', reason?, needs_confirmation? }`.
-Причины `skipped`: `not_found`, `not_active`, `our_offer`, `gives_items`,
-`item_count`, `item_mismatch`; `failed`: `no_session`, `busy`, `network`,
+Причины `skipped`: `not_found`, `already_accepted` (оффер уже принят),
+`not_active`, `our_offer`, `gives_items`, `item_count`, `item_mismatch`; `failed`: `no_session`, `busy`, `network`,
 `http_<code>`, `steam_error`, `bad_response`.
 
 ```ts

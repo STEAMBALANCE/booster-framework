@@ -4,6 +4,10 @@ import { nativeWarn } from '../native-warn';
 import { createRelayChannel, type RelayChannel } from '../relay/channel';
 import type { TradeAcceptResult, TradeExpected, TradeFindResult, TradesApi } from './api-types';
 
+/** The native accept takes up to 5 s (cookies) + 8 s (GET) + 8 s (POST). Giving
+ *  up earlier would lose the answer about a trade that did go through. */
+const ACCEPT_TIMEOUT_MS = 25_000;
+
 /** Public sb.trades factory. One bridge round-trip per accept; the native
  *  `trades_accept` op enforces Capability.Trades and the plugin allow-list
  *  by the envelope token, validates the offer against `expected`, and
@@ -51,7 +55,7 @@ export function makeTradesApi(bridge: Bridge, registry?: Registry, relaySecret?:
       return () => { listeners.delete(cb); };
     },
     accept(tradeofferid: string, expected: TradeExpected): Promise<TradeAcceptResult> {
-      return bridge.call<TradeAcceptResult>('trades_accept', { tradeofferid, expected });
+      return bridge.call<TradeAcceptResult>('trades_accept', { tradeofferid, expected }, { timeoutMs: ACCEPT_TIMEOUT_MS });
     },
     find(expected): Promise<TradeFindResult> {
       return bridge.call<TradeFindResult>('trades_find', { expected });

@@ -1,5 +1,6 @@
 export interface Bridge {
-  call<T = unknown>(op: string, args?: Record<string, unknown>, opts?: { pluginId?: string; token?: string }): Promise<T>;
+  /** `timeoutMs` (default 10 s): for native ops that can take longer. */
+  call<T = unknown>(op: string, args?: Record<string, unknown>, opts?: { pluginId?: string; token?: string; timeoutMs?: number }): Promise<T>;
   notify(op: string, pluginId: string, args: object, opts?: { token?: string }): void;
 }
 
@@ -119,12 +120,13 @@ export function createBridge(transport?: BridgeTransport, opts?: { resolverName?
     call(op, args = {}, opts) {
       return new Promise((resolve, reject) => {
         const requestId = randomRequestId(pending);
+        const timeoutMs = opts?.timeoutMs ?? BRIDGE_TIMEOUT_MS;
         const timer = setTimeout(() => {
           if (pending.has(requestId)) {
             pending.delete(requestId);
-            reject(new Error(`bridge: timeout for op '${op}' after ${BRIDGE_TIMEOUT_MS}ms`));
+            reject(new Error(`bridge: timeout for op '${op}' after ${timeoutMs}ms`));
           }
-        }, BRIDGE_TIMEOUT_MS);
+        }, timeoutMs);
         pending.set(requestId, {
           resolve: (v: unknown) => { clearTimeout(timer); (resolve as (v: unknown) => void)(v); },
           reject: (e: unknown) => { clearTimeout(timer); reject(e); },

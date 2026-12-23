@@ -742,7 +742,7 @@ export type TradeFindResult =
 
 export interface TradeAcceptResult {
   status: 'accepted' | 'skipped' | 'failed';
-  /** skipped: not_found | not_active | our_offer | gives_items | item_count | item_mismatch;
+  /** skipped: not_found | already_accepted | not_active | our_offer | gives_items | item_count | item_mismatch;
    *  failed: no_session | busy | network | http_<code> | steam_error | bad_response. */
   reason?: string;
   needs_confirmation?: boolean;
